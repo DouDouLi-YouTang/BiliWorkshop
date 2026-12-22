@@ -1,0 +1,23 @@
+{
+  "name": "@biliworkshop/ui-runtime",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Vue 3 + Antdv Next runtime injected into plugin isolated worlds",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@antdv-next/cssinjs": "^1.2.1",
+    "@antdv-next/icons": "^1.1.2",
+    "antdv-next": "^1.8.5",
+    "dayjs": "^1.11.23",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3"
+  }
+}

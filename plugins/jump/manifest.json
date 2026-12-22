@@ -1,0 +1,625 @@
+{
+  "id": "biliworkshop.jump",
+  "name": "空降助手",
+  "version": "0.4.0",
+  "apiVersion": 1,
+  "minHost": "0.1.0",
+  "description": "跳过赞助广告、片头片尾、三连提醒，支持多方数据源、提交投票、高亮与桌面工作台",
+  "author": { "name": "BiliWorkshop; based on BilibiliSponsorBlock contributors", "homepage": "https://github.com/BilibiliSponsorBlock/plugin" },
+  "license": "GPL-3.0-only",
+  "icon": "assets/LogoSponsorBlocker.svg",
+  "entry": "renderer.js",
+  "pages": ["index.html", "player.html"],
+  "permissions": {
+    "dom": true,
+    "player": true,
+    "storage": true,
+    "ui": true,
+    "antd": true,
+    "clipboard": true,
+    "network": [
+      "bsb.prts.cc",
+      "bsb.mugendaimewtype.com",
+      "api.bilibili.com",
+      "aisubtitle.hdslb.com",
+      "nkbe.top",
+      "sponsor.ajay.app",
+      "*"
+    ]
+  },
+  "settings": {
+    "version": 1,
+    "sourceStorageKey": "jump:config:v2",
+    "groups": [
+      {
+        "id": "categories",
+        "label": "分类",
+        "sections": [
+          {
+            "title": "全局行为",
+            "fields": [
+              {
+                "key": "autoSkip",
+                "type": "boolean",
+                "label": "自动跳过",
+                "description": "启用自动跳过/自动静音；关闭后只显示手动提示。",
+                "default": true
+              },
+              {
+                "key": "showNotice",
+                "type": "boolean",
+                "label": "提示卡片",
+                "description": "显示跳过提示与投票按钮。",
+                "default": true
+              },
+              {
+                "key": "noticeDuration",
+                "type": "number",
+                "label": "提示显示时长（秒）",
+                "default": 5,
+                "min": 1,
+                "max": 30,
+                "step": 1
+              },
+              {
+                "key": "minDuration",
+                "type": "number",
+                "label": "最短片段时长（秒）",
+                "default": 1,
+                "min": 0,
+                "max": 30,
+                "step": 0.5
+              },
+              {
+                "key": "speedUpEnabled",
+                "type": "boolean",
+                "label": "倍速跳过",
+                "description": "启用倍速播放代替直接跳过。",
+                "default": false
+              },
+              {
+                "key": "speedUpMax",
+                "type": "number",
+                "label": "最高倍速",
+                "default": 3,
+                "min": 1.1,
+                "max": 16,
+                "step": 0.1,
+                "disabledWhen": { "key": "speedUpEnabled", "equals": false }
+              },
+              {
+                "key": "muteEnabled",
+                "type": "boolean",
+                "label": "静音片段",
+                "description": "自动静音惊吓等片段。",
+                "default": true
+              },
+              {
+                "key": "skipOnSeek",
+                "type": "boolean",
+                "label": "拖动进度条",
+                "description": "拖入片段时仍允许自动处理。",
+                "default": true
+              },
+              {
+                "key": "thumbnailLabels",
+                "type": "boolean",
+                "label": "缩略图标签",
+                "description": "在首页视频卡片上显示空降分类标签。",
+                "default": true
+              },
+              {
+                "key": "portPill",
+                "type": "boolean",
+                "label": "搬运联动提示",
+                "description": "在视频简介中提示发现的搬运原视频。",
+                "default": true
+              }
+            ]
+          },
+          {
+            "title": "分类与处理方式",
+            "description": "整片标签只展示、不参与区间跳过。",
+            "fields": [
+              {
+                "key": "categoryModes",
+                "type": "options",
+                "label": "分类策略",
+                "default": {
+                  "sponsor": "auto",
+                  "selfpromo": "manual",
+                  "exclusive_access": "mark",
+                  "interaction": "manual",
+                  "poi_highlight": "manual",
+                  "intro": "auto",
+                  "outro": "manual",
+                  "preview": "manual",
+                  "padding": "manual",
+                  "filler": "manual",
+                  "music_offtopic": "manual",
+                  "jumpscare": "auto",
+                  "aigc": "mark"
+                },
+                "items": [
+                  {
+                    "key": "sponsor",
+                    "label": "赞助广告",
+                    "description": "恰饭口播、品牌赞助、商单推广",
+                    "color": "#00a1d6",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "selfpromo",
+                    "label": "自我推广",
+                    "description": "UP 主自己的商品、周边、二店或其它频道",
+                    "color": "#00c2a8",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "exclusive_access",
+                    "label": "独占内容",
+                    "description": "仅在会员、提前观看或独家渠道提供的内容（整片标签）",
+                    "color": "#f59e0b",
+                    "options": [
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "interaction",
+                    "label": "三连提醒",
+                    "description": "求点赞、投币、收藏、关注、转发",
+                    "color": "#fb7299",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "poi_highlight",
+                    "label": "高能时刻",
+                    "description": "精彩片段与高能点，支持一键跳转",
+                    "color": "#e056fd",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "intro",
+                    "label": "片头",
+                    "description": "开场动画、片头曲、频道开场",
+                    "color": "#8b5cf6",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "outro",
+                    "label": "片尾",
+                    "description": "片尾动画、鸣谢、下期预告与结束语",
+                    "color": "#6366f1",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "preview",
+                    "label": "预告 / 回顾",
+                    "description": "本集预告、上集回顾、内容速览",
+                    "color": "#14b8a6",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "padding",
+                    "label": "填充内容",
+                    "description": "与正片无关的填充、黑屏、静帧",
+                    "color": "#64748b",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "filler",
+                    "label": "闲聊跑题",
+                    "description": "与主题无关的闲聊、玩笑、支线话题",
+                    "color": "#f97316",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "music_offtopic",
+                    "label": "非音乐部分",
+                    "description": "音乐视频中与音乐无关的部分",
+                    "color": "#22c55e",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "jumpscare",
+                    "label": "惊吓片段",
+                    "description": "突然出现的高音量或惊吓画面，仅静音处理",
+                    "color": "#ef4444",
+                    "options": [
+                      { "label": "自动", "value": "auto" },
+                      { "label": "手动提示", "value": "manual" },
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  },
+                  {
+                    "key": "aigc",
+                    "label": "AIGC 生成内容",
+                    "description": "整片使用 AI 生成配音、文案、画面或综合内容（整片标签）",
+                    "color": "#a855f7",
+                    "options": [
+                      { "label": "仅标记", "value": "mark" },
+                      { "label": "关闭", "value": "disabled" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "rules",
+        "label": "规则",
+        "sections": [
+          {
+            "title": "赞助商正则规则",
+            "description": "仅匹配视频标题与简介（限制长度）；命中后作为整片标签/仅标记展示，不参与跳过或静音，规则仅保存在本地。",
+            "fields": [
+              {
+                "key": "regexRules",
+                "type": "records",
+                "label": "正则规则",
+                "default": [],
+                "addLabel": "添加规则",
+                "defaultItem": {
+                  "enabled": true,
+                  "pattern": "",
+                  "category": "sponsor",
+                  "flags": "i"
+                },
+                "columns": [
+                  { "key": "enabled", "label": "启用", "type": "boolean", "width": 66 },
+                  {
+                    "key": "pattern",
+                    "label": "正则表达式",
+                    "type": "text",
+                    "width": 270,
+                    "placeholder": "如 恰饭|赞助"
+                  },
+                  {
+                    "key": "category",
+                    "label": "分类",
+                    "type": "select",
+                    "width": 170,
+                    "options": [
+                      { "label": "赞助广告", "value": "sponsor" },
+                      { "label": "自我推广", "value": "selfpromo" },
+                      { "label": "独占内容", "value": "exclusive_access" },
+                      { "label": "三连提醒", "value": "interaction" },
+                      { "label": "高能时刻", "value": "poi_highlight" },
+                      { "label": "片头", "value": "intro" },
+                      { "label": "片尾", "value": "outro" },
+                      { "label": "预告 / 回顾", "value": "preview" },
+                      { "label": "填充内容", "value": "padding" },
+                      { "label": "闲聊跑题", "value": "filler" },
+                      { "label": "非音乐部分", "value": "music_offtopic" },
+                      { "label": "惊吓片段", "value": "jumpscare" },
+                      { "label": "AIGC 生成内容", "value": "aigc" }
+                    ]
+                  },
+                  { "key": "flags", "label": "标志", "type": "text", "width": 82, "placeholder": "i" }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "UP 主片头跳过规则",
+            "description": "为指定 UID 的 UP 主自动跳过开头秒数，每个视频只自动跳过一次。",
+            "fields": [
+              {
+                "key": "uploaderRules",
+                "type": "records",
+                "label": "UP 主规则",
+                "default": [],
+                "addLabel": "添加规则",
+                "defaultItem": { "enabled": true, "uid": "", "seconds": 5 },
+                "columns": [
+                  { "key": "enabled", "label": "启用", "type": "boolean", "width": 66 },
+                  {
+                    "key": "uid",
+                    "label": "UP 主 UID",
+                    "type": "text",
+                    "width": 220,
+                    "placeholder": "数字 UID"
+                  },
+                  {
+                    "key": "seconds",
+                    "label": "跳过秒数",
+                    "type": "number",
+                    "width": 150,
+                    "min": 0,
+                    "max": 600,
+                    "step": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "快捷键",
+            "fields": [
+              {
+                "key": "hotkeys.toggle",
+                "type": "text",
+                "label": "打开 / 收起面板",
+                "default": "Alt+J",
+                "placeholder": "如 Alt+J"
+              },
+              {
+                "key": "hotkeys.skip",
+                "type": "text",
+                "label": "跳过当前片段",
+                "default": "Alt+S",
+                "placeholder": "如 Alt+S"
+              },
+              {
+                "key": "hotkeys.undo",
+                "type": "text",
+                "label": "撤销上一次跳过",
+                "default": "Alt+Z"
+              },
+              {
+                "key": "hotkeys.submit",
+                "type": "text",
+                "label": "打开提交片段",
+                "default": "Alt+U"
+              },
+              {
+                "key": "hotkeys.highlight",
+                "type": "text",
+                "label": "跳到下一个高能时刻",
+                "default": "Alt+H"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "lists",
+        "label": "名单",
+        "sections": [
+          {
+            "title": "白名单",
+            "description": "白名单视频不会自动跳过，也不会弹出提示。",
+            "fields": [
+              {
+                "key": "whitelist",
+                "type": "tags",
+                "label": "视频 BV 号",
+                "default": [],
+                "pattern": "^BV[0-9A-Za-z]{10}$",
+                "patternMessage": "请输入 12 位 BV 号，例如 BV1xx411c7mD",
+                "placeholder": "输入 BV 号",
+                "addLabel": "加入白名单"
+              }
+            ]
+          },
+          {
+            "title": "搬运视频联动",
+            "description": "把搬运视频映射到原视频 BV，空降数据将按原视频查询。",
+            "fields": [
+              {
+                "key": "portMap",
+                "type": "map",
+                "label": "原视频映射",
+                "default": {},
+                "keyLabel": "当前视频 BV",
+                "valueLabel": "原视频 BV",
+                "keyPattern": "^BV[0-9A-Za-z]{10}$",
+                "keyPatternMessage": "BV 号应为 12 位，以前缀 BV 开头。",
+                "keyPlaceholder": "BV1xx...",
+                "valuePlaceholder": "BV1yy..."
+              }
+            ]
+          },
+          {
+            "title": "AI 字幕语义（本地回退）",
+            "description": "社区数据为空时，可把字幕发送到自定义 OpenAI 兼容接口识别片段。API Key 只保存在本地，默认关闭。",
+            "fields": [
+              {
+                "key": "llmEnabled",
+                "type": "boolean",
+                "label": "启用 LLM 识别",
+                "description": "开启后会把字幕文本发送到以下接口。",
+                "default": false
+              },
+              {
+                "key": "llmEndpoint",
+                "type": "text",
+                "label": "Endpoint",
+                "default": "https://api.openai.com/v1/chat/completions",
+                "placeholder": "https://api.openai.com/v1/chat/completions",
+                "disabledWhen": { "key": "llmEnabled", "equals": false }
+              },
+              {
+                "key": "llmModel",
+                "type": "text",
+                "label": "模型",
+                "default": "gpt-4o-mini",
+                "placeholder": "gpt-4o-mini",
+                "disabledWhen": { "key": "llmEnabled", "equals": false }
+              },
+              {
+                "key": "llmApiKey",
+                "type": "password",
+                "label": "API Key",
+                "description": "只保存在本地，不会上传到 BiliWorkshop。",
+                "default": "",
+                "placeholder": "只保存在本地",
+                "disabledWhen": { "key": "llmEnabled", "equals": false }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "data",
+        "label": "数据",
+        "sections": [
+          {
+            "title": "社区服务器",
+            "description": "按顺序尝试主服务器与镜像服务器。官方节点列表不可用时不影响手动填写的地址。",
+            "fields": [
+              {
+                "key": "serverUrl",
+                "type": "text",
+                "label": "主服务器",
+                "default": "https://bsb.prts.cc",
+                "placeholder": "https://bsb.prts.cc"
+              },
+              {
+                "key": "mirrorUrls",
+                "type": "tags",
+                "label": "镜像服务器",
+                "default": ["https://bsb.mugendaimewtype.com"],
+                "pattern": "^https?://",
+                "patternMessage": "镜像地址需要以 http:// 或 https:// 开头",
+                "placeholder": "https://mirror.example.com",
+                "addLabel": "添加镜像"
+              }
+            ],
+            "actions": [
+              { "id": "refresh-servers", "label": "从官方节点列表刷新" },
+              { "id": "clear-cache", "label": "清除本地缓存" }
+            ]
+          },
+          {
+            "title": "贡献统计",
+            "description": "统计保存在本地运行数据中，与设置分开保存。",
+            "actions": [
+              {
+                "id": "stats-summary",
+                "label": "刷新统计",
+                "variant": "text",
+                "autoRun": true
+              },
+              {
+                "id": "reset-stats",
+                "label": "清零统计",
+                "danger": true,
+                "confirm": "确认清零已跳过片段和累计节省时间？"
+              }
+            ]
+          },
+          {
+            "title": "备份与同步",
+            "description": "支持 WebDAV 云端备份，也可以直接导入导出设置 JSON。运行统计不会包含在设置备份中。",
+            "fields": [
+              {
+                "key": "webdav.url",
+                "type": "text",
+                "label": "WebDAV 地址（完整文件 URL）",
+                "default": "",
+                "placeholder": "https://dav.example.com/biliworkshop/jump.json"
+              },
+              {
+                "key": "webdav.username",
+                "type": "text",
+                "label": "用户名",
+                "default": ""
+              },
+              {
+                "key": "webdav.password",
+                "type": "password",
+                "label": "密码 / 应用密码",
+                "default": ""
+              }
+            ],
+            "actions": [
+              { "id": "webdav-backup", "label": "备份到 WebDAV" },
+              {
+                "id": "webdav-restore",
+                "label": "从 WebDAV 恢复",
+                "confirm": "恢复会覆盖当前设置，继续吗？"
+              },
+              { "id": "export-config", "label": "导出配置", "copyable": true },
+              {
+                "id": "import-config",
+                "label": "导入配置",
+                "input": {
+                  "type": "textarea",
+                  "label": "配置 JSON",
+                  "placeholder": "粘贴之前导出的配置 JSON",
+                  "required": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "about",
+        "label": "关于",
+        "sections": [
+          {
+            "title": "空降助手",
+            "fields": [
+              {
+                "type": "info",
+                "title": "数据源与隐私",
+                "content": "社区数据优先（哈希前缀查询 + cid 过滤），随后是 AI 字幕 LLM、规则和本地弹幕兜底。BVID 只以 SHA-256 前缀离开客户端；不收集遥测；匿名 userID 只保存在本地。"
+              },
+              {
+                "type": "info",
+                "title": "开源与署名",
+                "content": "本插件基于 BilibiliSponsorBlock 社区分支（https://github.com/BilibiliSponsorBlock/plugin）的功能与图标复刻，遵循 GNU GPL v3。原始图标文件随插件 assets 目录分发。"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

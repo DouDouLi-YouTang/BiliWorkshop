@@ -1,0 +1,14 @@
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>BiliWorkshop jump plugin preview placeholder</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e6388"/>
+      <stop offset="1" stop-color="#0d1b2a"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <circle cx="184" cy="72" r="30" fill="#ff5b86"/>
+  <path d="M60 168 L116 104 L140 132 L196 68" fill="none" stroke="#f4f8fc" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60 196 H196" stroke="#7fb6d9" stroke-width="12" stroke-linecap="round"/>
+</svg>

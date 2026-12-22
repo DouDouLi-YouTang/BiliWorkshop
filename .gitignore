@@ -1,0 +1,42 @@
+# dependencies
+node_modules/
+
+# build outputs
+dist/
+build/
+out/
+release/
+target/
+*.tsbuildinfo
+apps/installer/src-tauri/gen/
+
+# caches
+.cache/
+.turbo/
+.vite/
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# local test artifacts
+_tmp*/
+*.asar.orig
+*.local
+local/
+
+# env
+.env
+.env.*
+!.env.example
+
+# test coverage
+coverage/

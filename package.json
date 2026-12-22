@@ -1,0 +1,25 @@
+{
+  "name": "biliworkshop",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Unofficial plugin platform for the Bilibili Windows desktop client",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "plugins/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @biliworkshop/sdk && npm run build -w @biliworkshop/cli && npm run build -w @biliworkshop/host && npm run build -w @biliworkshop/preload && npm run build:plugins && npm run build:web -w @biliworkshop/installer",
+    "build:plugins": "node packages/cli/dist/index.js build plugins/hello && node packages/cli/dist/index.js build plugins/jump",
+    "test": "node --test tests/*.test.mjs",
+    "check:renderer": "node scripts/check-renderer.mjs",
+    "check:paths": "node scripts/check-personal-paths.mjs",
+    "notices": "node scripts/generate-notices.mjs",
+    "clean": "node scripts/clean.mjs"
+  }
+}

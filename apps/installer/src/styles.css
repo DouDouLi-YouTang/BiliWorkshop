@@ -1,0 +1,291 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+
+  --color-ink: #0d1b2a;
+  --color-ink-2: #142a40;
+  --color-ink-3: #1f405e;
+  --color-paper: #eef2f7;
+  --color-paper-2: #f8fafc;
+  --color-line: #d3dce8;
+  --color-muted: #5c6c80;
+  --color-azure: #0a9bff;
+  --color-flare: #ff5b86;
+  --color-flare-dark: #ee4672;
+  --color-mint: #14996b;
+  --color-amber: #d5840b;
+  --color-crimson: #d93f4c;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #app,
+  .installer-shell {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    overflow: hidden;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: rgba(255, 91, 134, 0.26);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-azure);
+    outline-offset: 2px;
+  }
+}
+
+.blueprint-grid {
+  background-image:
+    linear-gradient(rgba(127, 182, 217, 0.085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(127, 182, 217, 0.085) 1px, transparent 1px);
+  background-size: 34px 34px;
+}
+
+.paper-grid {
+  background-image:
+    linear-gradient(rgba(13, 27, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(13, 27, 42, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.scroll-slim {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.scroll-slim::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scroll-slim::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-slim::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.scroll-slim::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.win-btn.ant-btn {
+  width: 46px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  box-shadow: none;
+  transition-property: background-color, color;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.win-btn.ant-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.win-btn.close.ant-btn:hover {
+  background: #d93f4c;
+  color: #ffffff;
+}
+
+.bw-client-input.ant-input-affix-wrapper {
+  height: 44px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 1px 0 rgba(13, 27, 42, 0.03);
+}
+
+.bw-client-input.ant-input-affix-wrapper input {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.bw-client-input.ant-input-affix-wrapper input::placeholder {
+  font-family: var(--font-sans);
+  color: rgba(92, 108, 128, 0.7);
+}
+
+.bw-install-btn.ant-btn {
+  flex: 1;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.bw-restore-btn.ant-btn {
+  height: 48px;
+  padding-inline: 20px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.bw-link-btn.ant-btn {
+  height: 28px;
+  padding-inline: 4px;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.bw-link-btn.ant-btn:hover:not(:disabled) {
+  color: var(--color-ink);
+  background: transparent;
+}
+
+.bw-link-btn.ant-btn:disabled {
+  color: rgba(92, 108, 128, 0.45);
+}
+
+.bw-log-clear.ant-btn {
+  height: 26px;
+  padding-inline: 6px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.bw-log-clear.ant-btn:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bw-log-clear.ant-btn:disabled {
+  color: rgba(255, 255, 255, 0.22);
+}
+
+.bw-log-console .ant-empty {
+  margin: 0;
+  padding: 14px 0 6px;
+  text-align: left;
+}
+
+.bw-log-console .ant-empty-image {
+  display: none;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin-slow 900ms linear infinite;
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.8s ease-in-out infinite;
+}
+
+@keyframes scan-line {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(96px);
+    opacity: 0;
+  }
+}
+
+.animate-scan {
+  animation: scan-line 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-in {
+  animation: modal-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

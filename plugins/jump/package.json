@@ -1,0 +1,19 @@
+{
+  "name": "@biliworkshop/plugin-jump",
+  "version": "0.4.0",
+  "private": true,
+  "description": "BiliWorkshop Jump plugin (based on BilibiliSponsorBlock/plugin)",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "node ../../packages/cli/dist/index.js build .",
+    "pack": "node ../../packages/cli/dist/index.js pack ."
+  },
+  "devDependencies": {
+    "@antdv-next/cssinjs": "^1.2.1",
+    "@antdv-next/icons": "^1.1.2",
+    "@biliworkshop/sdk": "0.1.0",
+    "antdv-next": "^1.8.5",
+    "dayjs": "^1.11.23",
+    "vue": "^3.5.47"
+  }
+}

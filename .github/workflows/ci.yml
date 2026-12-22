@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Node 20 build, typecheck and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build packages and plugins
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Check renderer.js matches plugins/jump/src
+        run: npm run check:renderer
+
+      - name: Check npm third-party notices are up to date
+        run: npm run notices -- --check
+
+      - name: Check for developer-specific paths
+        run: npm run check:paths
+
+  rust-check:
+    name: Windows Tauri cargo check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/installer/src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build embedded runtime and installer frontend
+        run: |
+          npm run build -w @biliworkshop/host
+          npm run build -w @biliworkshop/preload
+          npm run build:web -w @biliworkshop/installer
+
+      - name: Cargo check
+        run: cargo check --locked --manifest-path apps/installer/src-tauri/Cargo.toml

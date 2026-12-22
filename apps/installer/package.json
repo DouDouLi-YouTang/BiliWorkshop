@@ -1,0 +1,38 @@
+{
+  "name": "@biliworkshop/installer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BiliWorkshop installer and launcher for the official Bilibili desktop client",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build:runtime": "npm run build --workspace @biliworkshop/host && npm run build --workspace @biliworkshop/preload",
+    "predev": "npm run build:runtime",
+    "prebuild": "npm run build:runtime",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "preview:web": "vite preview",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:app": "tauri build --no-bundle",
+    "tauri": "tauri",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@antdv-next/icons": "^1.1.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "antdv-next": "^1.8.5",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^22.10.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1"
+  }
+}

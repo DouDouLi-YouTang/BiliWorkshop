@@ -1,0 +1,20 @@
+{
+  "name": "@biliworkshop/preload",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "npm run build --workspace @biliworkshop/manager && npm run build --workspace @biliworkshop/ui-runtime && node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@biliworkshop/manager": "0.1.0",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3"
+  }
+}
