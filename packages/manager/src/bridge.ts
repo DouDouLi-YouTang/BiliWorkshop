@@ -67,6 +67,122 @@ export interface ManagerThemeGate {
   subscribe(listener: () => void): () => void
 }
 
+export type ManagerStoreZone = 'community' | 'unreviewed'
+
+export type ManagerStoreSourceKind =
+  | 'official-pages'
+  | 'official-raw'
+  | 'builtin-mirror'
+  | 'custom-mirror'
+  | 'snapshot'
+
+export interface ManagerStoreFetchAttempt {
+  kind: ManagerStoreSourceKind
+  id: string
+  url: string
+  ok: boolean
+  error?: string
+  plugins?: number
+}
+
+export interface ManagerStoreSectionMeta {
+  sourceKind: ManagerStoreSourceKind
+  sourceLabel: string
+  sourceId: string
+  sourceUrl: string
+  generatedAt: string | null
+  pluginCount: number
+  attempts: ManagerStoreFetchAttempt[]
+}
+
+export interface ManagerStorePlugin {
+  id: string
+  name: string
+  description: string
+  author: string
+  repository: string
+  npmPackage: string
+  version: string
+  apiVersion: number | null
+  permissions: string[]
+  keywords: string[]
+  sha256: string
+  updatedAt: string | null
+  zone: ManagerStoreZone
+  blacklisted: boolean
+  blacklistReason?: string
+  compatible: boolean
+  incompatibleReason?: string
+  installedVersion?: string
+  installedSource?: 'dev' | 'installed'
+  storeInstalled: boolean
+  updateAvailable: boolean
+  rollbackVersion?: string
+  devConflict: boolean
+}
+
+export interface ManagerStoreCatalog {
+  fetchedAt: string
+  hostVersion: string
+  supportedApiVersions: number[]
+  customMirrors: string[]
+  sections: {
+    registry: ManagerStoreSectionMeta
+    community: ManagerStoreSectionMeta
+  }
+  plugins: ManagerStorePlugin[]
+  autoUpdated?: string[]
+  autoUpdateErrors?: Array<{ id: string; error: string }>
+}
+
+export interface ManagerStoreInstallRequest {
+  zone: ManagerStoreZone
+  id: string
+  npmPackage: string
+  version: string
+  sha256: string
+  repository: string
+  apiVersion: number | null
+  mode: 'install' | 'update'
+}
+
+export interface ManagerStoreInstallPreview {
+  token: string
+  mode: 'install' | 'update'
+  zone: ManagerStoreZone
+  zoneLabel: string
+  id: string
+  name: string
+  version: string
+  apiVersion: number
+  description: string
+  author: ManagerPlugin['author']
+  license: string
+  permissions: ManagerPermissionSet
+  permissionKeys: string[]
+  npmPackage: string
+  repository: string
+  sha256: string
+  sourceUrl: string
+  previousVersion?: string
+  previousSha256?: string
+}
+
+export interface ManagerStoreCommitRequest {
+  token: string
+  confirmed: boolean
+  confirmedPermissionKeys?: string[]
+}
+
+export interface ManagerStoreReportRequest {
+  id: string
+  name: string
+  version: string
+  repository: string
+  npmPackage: string
+  zone: ManagerStoreZone
+}
+
 export interface ManagerBridge {
   listPlugins(): Promise<ManagerPlugin[]>
   setEnabled(id: string, enabled: boolean): Promise<ManagerPlugin[]>
@@ -82,6 +198,12 @@ export interface ManagerBridge {
   runPluginSettingAction(id: string, actionId: string, input?: string): Promise<string | void>
   paths(): ManagerPaths
   close(): void
+  storeCatalog?(options?: { customMirrors?: string[] }): Promise<ManagerStoreCatalog>
+  storePrepareInstall?(request: ManagerStoreInstallRequest): Promise<ManagerStoreInstallPreview>
+  storeCommitInstall?(request: ManagerStoreCommitRequest): Promise<ManagerPlugin[]>
+  storeRollback?(id: string): Promise<ManagerPlugin[]>
+  storeOpenReport?(request: ManagerStoreReportRequest): Promise<string>
+  storeOpenExternal?(url: string): Promise<boolean>
 }
 
 export interface ManagerController {

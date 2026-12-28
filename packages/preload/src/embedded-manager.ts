@@ -213,7 +213,20 @@ export function installEmbeddedManager(options: EmbeddedManagerOptions): void {
       devPluginsDir: path.join(options.dataDir, 'plugins-dev'),
       logsDir: options.logsDir
     }),
-    close: hide
+    close: hide,
+    storeCatalog: (request) =>
+      ipcRenderer.invoke('biliworkshop:store:catalog', {
+        customMirrors: Array.isArray(request?.customMirrors) ? request.customMirrors : []
+      }),
+    storePrepareInstall: (request) =>
+      ipcRenderer.invoke('biliworkshop:store:prepare-install', request),
+    storeCommitInstall: (request) =>
+      ipcRenderer.invoke('biliworkshop:store:commit-install', request),
+    storeRollback: (id) => ipcRenderer.invoke('biliworkshop:store:rollback', id),
+    storeOpenReport: (request) =>
+      ipcRenderer.invoke('biliworkshop:store:open-report', request),
+    storeOpenExternal: (url) =>
+      ipcRenderer.invoke('biliworkshop:store:open-external', { url })
   }
 
   ;(window as unknown as { __biliworkshopToggleManager?: () => void }).__biliworkshopToggleManager =
