@@ -1,6 +1,6 @@
 # 打包与发布
 
-本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 尚未实现）。
+本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 客户端链路已实现，索引签名与独立 registry 仓库发布待后续）。
 
 > **非官方声明**：本项目与哔哩哔哩无隶属关系；修改官方客户端可能违反其用户协议，风险自负。插件不得绕过付费内容、DRM、登录或授权校验，不得分发官方客户端文件。仓库根目录及除 `plugins/jump` 外的代码为 MIT；`plugins/jump` 为 GPL-3.0-only（见 [LICENSE](../LICENSE) 与 [plugins/jump/LICENSE](../plugins/jump/LICENSE)）。
 
@@ -90,20 +90,18 @@ npm run pack
 
 ## 6. 商店、索引与校验（M2 现状）
 
-**M2 尚未实现。** 设计已定稿，见 [plugin-store.md](./plugin-store.md)。当前状态：
+**M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。设计见 [plugin-store.md](./plugin-store.md)。当前状态：
 
 - 主仓库 `registry/` 仅保留早期草案 schema 与示例，已不再作为实现依据，见 [registry/README.md](../registry/README.md)；
-- 独立 registry 仓库模板位于 [registry-starter/](../registry-starter/README.md)：`registry.json`（社区区手工登记）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；
-- 管理器“商店”Tab 仍为空态 + 本地 zip 安装入口；没有 registry 拉取、npm 下载、更新提示与权限确认弹窗；
-- 安装目录为 `%APPDATA%\BiliWorkshop\plugins\<id>`（不保留多版本/回滚）。
+- 独立 registry 仓库模板位于 [registry-starter/](../registry-starter/README.md)：`registry.json`（社区区手工登记）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；**独立 registry 仓库尚未发布**，`registry.json` 中的 `<TODO>` 占位符待填写，因此客户端当前会回退到内置空快照；
+- Host：`apiVersion` 兼容判断（不支持的插件不加载、商店置灰禁装）、本地黑名单、商店 IPC（索引拉取、准备/提交安装、更新、回滚、举报/外部链接）；
+- 管理器“商店”Tab：统一列表 + `biliworkshop社区` / `未审核` 标签、搜索（name/description/npm 包名/keywords）、排序（社区置顶 → `updatedAt` 倒序）、置灰禁装及原因、可更新标记、详情抽屉、自定义镜像设置、权限逐条确认弹窗（未审核插件）；
+- 安装来源：npm tarball（npmmirror 优先，回退 registry.npmjs.org），`sha256` 校验，`id` 校验（`biliworkshop.*` 保留命名空间、冲突拒绝），安装后记录商店来源并保留最近 3 个旧版本备份用于回滚；
+- 更新：社区插件随商店刷新自动更新；未审核插件默认不自动更新，商店标「可更新」，手动更新前展示新旧版本、来源仓库、`sha256`；
+- 首版不做索引签名，只校验 npm tarball 的 `sha256`；**`sha256` 只能防下载损坏，不防镜像篡改**（索引与哈希来自同一镜像），索引签名（Ed25519）留待后续版本。
 
-M2 计划（设计目标，尚未落地）：
+未实现 / 后续：
 
-- 商店只分两个区：`biliworkshop社区`（BiliWorkshop 维护、手工登记）与 `未审核`（第三方自助发布、自动收录）；全店统一列表展示，靠标签区分，没有精选区或第三方投稿 PR 通道；
-- 客户端只读静态索引（GitHub Pages / raw），按「GitHub 官方源 → 内置公共镜像 → 用户自定义镜像」回退，全部失败时使用 App 内置快照；客户端不直接调用 GitHub API；
-- 首版不做索引签名，只校验 npm tarball 的 `sha256`；**`sha256` 只能防下载损坏，不防镜像篡改**（索引与哈希来自同一镜像），索引签名（Ed25519）留待后续版本；
-- 安装前校验 manifest `id`（`biliworkshop.*` 为社区保留，与已装插件冲突则拒绝）与 `apiVersion` 兼容性；当前 Host 不支持的 `apiVersion` 在商店里置灰、禁装并提示原因；
-- 权限模型与社区插件一致，由 Host 正常拦截；未审核插件安装前必须弹出权限清单逐条确认；未审核插件默认手动更新；
-- 举报入口跳转到 GitHub 新建 issue（带插件 id、版本、仓库）；确认恶意后加入 Host 内置的本地黑名单（随版本发布），不做远端黑名单。
-
-在 M2 落地前，管理器“商店”Tab 仅为空态 + 本地 zip 安装入口；请只安装来源可信的插件。
+- 索引签名（Ed25519）与远端黑名单（设计上不做）；
+- 独立 registry 仓库发布与真实镜像地址配置（见 `packages/host/src/store-config.ts`）；
+- 安装目录为 `%APPDATA%\BiliWorkshop\plugins\<id>`（不保留多版本并行安装，回滚备份存于 `cache\backups\`）。

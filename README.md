@@ -26,9 +26,9 @@
 
 - 安装器（Tauri 2 + Rust + Vue 3 + Antdv Next）：B 模式 asar 补丁（默认，已验证）、备份/恢复与修复检测；A 模式（启动器 + `--inspect`）已实现但为**实验性**。
 - 运行时：Host、Preload、隔离世界 `bili` API、生命周期（`bili.host.onDispose`、热注入与自动清理）、SDK、CLI、zip 安装/卸载、dev 热重载已完成；`biliBridgePc` 白名单桥接尚未实现。
-- 内嵌插件市场（Vue 3 + Antdv Next）：已安装 / 商店空态 / 设置 / 关于、详情抽屉、搜索筛选、确认弹窗与 Toast；已完成桌面浏览器与模拟面板验证，待真实客户端 Chromium 108 复验。
+- 内嵌插件市场（Vue 3 + Antdv Next）：已安装 / 商店 / 设置 / 关于、详情抽屉、搜索筛选、确认弹窗与 Toast；已完成桌面浏览器与模拟面板验证，待真实客户端 Chromium 108 复验。
 - 空降助手 v0.4.0（`biliworkshop.jump`，GPL-3.0-only）：Vue 3 + Antdv Next 运行时注入（`permissions.antd: true`、`@biliworkshop/ui` 的 `createAntApp`），旧版宿主 UI 桥（`bili.ui.dialog/notify/toast`）保留为 legacy；社区/镜像数据、自动跳过/撤销/静音/倍速/高能时刻、提示卡片、原生进度条标记、提交/投票、白名单、UP 主片头与正则规则、WebDAV 备份、首页缩略图标签与搬运视频绑定；AI 字幕与本地弹幕兜底保留。功能基于上游移植/复刻，差异见 [plugins/jump/README.md](plugins/jump/README.md)。
-- M2（商店数据链路 / 下载更新 / 镜像回退）**尚未实现**：当前仅支持本地 zip 安装、开发目录热重载与本地设置；设计已定稿，见 [docs/plugin-store.md](docs/plugin-store.md)，独立 registry 仓库初始模板见 [registry-starter/](registry-starter/README.md)。
+- 插件商店（M2 客户端链路已实现，索引签名与独立 registry 仓库发布待后续）：`biliworkshop社区` / `未审核` 两个标签、搜索排序、置灰禁装、详情抽屉、权限逐条确认弹窗、可更新标记与回滚；索引按「GitHub 官方源 → 内置公共镜像 → 自定义镜像 → 内置快照」回退；npm tarball（npmmirror 优先）+ `sha256` 校验；`apiVersion` 兼容判断与 Host 内置本地黑名单；举报跳 GitHub issue。设计见 [docs/plugin-store.md](docs/plugin-store.md)，独立 registry 仓库初始模板见 [registry-starter/](registry-starter/README.md)（`registry.json` 占位符待外部填写）。
 - 未配置 lint/format 脚本；使用 TypeScript strict 类型检查、`node:test` 自动化测试与构建产物一致性校验。
 
 ## 关键事实
@@ -38,7 +38,7 @@
 - 安装器已从 Electron 迁移到 **Tauri 2 + Rust + Vue 3 + Vite + Tailwind CSS v4 + Antdv Next**，release exe 约 9.8 MB，NSIS 安装包约 2.33 MiB；安装器与内嵌插件市场均只面向 Windows 桌面，不做移动端适配。
 - 兼容性验证：补丁版已在客户端副本验证，保留客户端原有的 `.appkey` 与 asar 完整性元数据，仅替换根 `index.js`，客户端启动正常；客户端资源更新不会覆盖安装目录的 `app.asar`。这只是与当前客户端版本的兼容性验证，不是对任何授权、付费或完整性检查的绕过。
 - 第三方插件运行在隔离世界，通过受控 `bili` API 工作；隔离世界不是安全沙箱（插件仍能访问共享 DOM），请只安装可信来源的插件。
-- 插件商店（M2 规划，尚未实现）计划采用静态索引 + npm 公共包（npmmirror 国内下载）+ GitHub 镜像回退；只分 `biliworkshop社区` 与 `未审核` 两个标签，首版只做 SHA-256 校验、不做索引签名。
+- 插件商店（M2）采用静态索引 + npm 公共包（npmmirror 国内下载）+ GitHub 镜像回退；只分 `biliworkshop社区` 与 `未审核` 两个标签，首版只做 SHA-256 校验、不做索引签名（**sha256 只能防下载损坏，不防镜像篡改**）。
 
 ## 快速开始
 

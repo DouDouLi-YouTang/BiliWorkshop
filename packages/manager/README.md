@@ -18,7 +18,7 @@ npm run typecheck -w @biliworkshop/manager
 
 - `preload` 构建时先构建本包，再通过 `@biliworkshop/manager` 导入 `mountManager`，通过 `@biliworkshop/manager/style.css`（esbuild `.css=text`）拿到 CSS 文本并注入 Shadow DOM。
 - 管理器首次打开面板时才挂载（`embedded-manager.ts`），避免在客户端每个页面启动时初始化组件库与主题样式。
-- 特权桥 `ManagerBridge` 由 preload 提供，连接到 host IPC：`plugins:list` / `set-enabled` / `uninstall` / `pick-install`、`settings:get` / `settings:update`、`manager:versions` / `plugin-log` / `open-data` / `open-logs`；`copyText`、`paths`、`close`、`runPluginSettingAction` 以及插件设置操作调度由 preload 实现。
+- 特权桥 `ManagerBridge` 由 preload 提供，连接到 host IPC：`plugins:list` / `set-enabled` / `uninstall` / `pick-install`、`settings:get` / `settings:update`、`manager:versions` / `plugin-log` / `open-data` / `open-logs`、`store:catalog` / `store:prepare-install` / `store:commit-install` / `store:rollback` / `store:open-report` / `store:open-external`；`copyText`、`paths`、`close`、`runPluginSettingAction` 以及插件设置操作调度由 preload 实现。
 - Antdv Next 通过 `StyleProvider :container="shadowRoot"` 把 CSS-in-JS 样式注入 Shadow Root；弹层统一挂到 Shadow Root 内的 `.bw-overlay-root`，不落到客户端 `document.body`。
 - 使用 `ConfigProvider` + `App.useApp()` 提供主题和 `message` / `modal`；不使用拿不到上下文的静态 `message.xxx` / `Modal.confirm`。
 - 主题：从客户端 `--bg1/--bg2/--bg3`、`--text1/2/3`、`--line_*`、`--brand_blue` 解析配色，映射成 Antdv Next Design Token，并监听深浅色变化动态切换 `defaultAlgorithm` / `darkAlgorithm`。主色保持 B 站蓝，不使用 Ant Design 默认蓝。
@@ -32,7 +32,7 @@ npm run typecheck -w @biliworkshop/manager
 - **插件设置**：`PluginSettingsModal` 根据 manifest `settings` 声明渲染 `Tabs` / `Form` / `Switch` / `InputNumber` / `Input` / `Select` / `Table` / `Popconfirm` / `Alert` 等 Ant 组件；字段自动保存，操作按钮调用插件注册的命名操作，设置变更由 Host 向所有插件页面广播。
 - **封面**：空降助手（`biliworkshop.jump`）的生产封面由 host 读取 `plugins/jump/manifest.json` 的 `icon`（`assets/LogoSponsorBlocker.svg`，GPL-3.0 资产，仅位于 `plugins/jump`）转为 data URL 提供；管理器包本身为 MIT，不包含 GPL 资产，开发预览 mock 使用原创 MIT 占位图 `src/assets/jump-preview.svg`。Hello 使用专属矢量封面；其他插件按 `id:name` 哈希确定性生成渐变封面 + 名称首字；若 manifest 提供 data URL 形式的 `icon` 会优先显示。
 - **详情抽屉**：Antdv Next `Drawer`（固定 480px 桌面宽度），含权限中文说明与域名列表（`*` 标为高风险）、适用页面、`Descriptions` 详情、最近日志（来自 `manager:plugin-log`）、`Switch` 启用开关与卸载。
-- **商店**：M2 尚未实现，仅显示即将上线空态与本地 zip 安装入口（registry 数据链路仍属 M2）。
+- **商店**：`biliworkshop社区` / `未审核` 两个标签的统一列表、搜索（名称/描述/npm 包名/关键词）、排序（社区置顶 → `updatedAt` 倒序）、来源与回退提示、置灰禁装及原因、可更新/回滚标记、详情抽屉（权限、apiVersion、仓库、sha256、举报、npm 链接）；未审核插件安装/更新前弹出权限逐条确认弹窗（`StoreConsentModal`），并展示新旧版本、来源仓库、sha256；自定义镜像设置保存在 `localStorage`（`biliworkshop.manager.storeMirrors`）；保留“安装本地 zip”入口。
 - **设置**：Host / 客户端 / Electron 版本、数据/日志/开发插件目录（复制与打开）、`Ctrl+Shift+B` 快捷键说明。
 - **关于**：工坊介绍、非官方声明、MIT 许可与技术栈（Vue 3 · Antdv Next · Tailwind CSS）。
 - **交互**：卸载使用 `App.useApp().modal` 确认，操作结果使用 `App.useApp().message` 提示；Tab 持久化到 `localStorage`（`biliworkshop.manager.tab`），首次默认“已安装”。
