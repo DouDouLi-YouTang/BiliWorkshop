@@ -33,7 +33,10 @@ test('plugins/jump manifest matches the expected v0.4.0 GPL plugin metadata', ()
   assert.equal(pkg.private, true)
   assert.equal(pkg.license, 'GPL-3.0-only')
   assert.equal(pkg.scripts?.build, 'node ../../packages/cli/dist/index.js build .')
-  assert.equal(pkg.scripts?.pack, 'node ../../packages/cli/dist/index.js pack .')
+  assert.equal(
+    pkg.scripts?.pack,
+    'node ../../packages/cli/dist/index.js pack . --out ../../build/plugins'
+  )
 
   const result = runValidate(path.join(repoRoot, 'plugins', 'jump'))
   assert.equal(result.status, 0, result.stderr || result.stdout)

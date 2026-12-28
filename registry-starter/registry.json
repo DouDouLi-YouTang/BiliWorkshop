@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "biliworkshop.hello",
+      "name": "Hello 插件",
+      "description": "<TODO: 一句话简介>",
+      "author": "BiliWorkshop",
+      "repository": "<TODO: GitHub 仓库地址>",
+      "npmPackage": "<TODO: npm 包名>",
+      "version": "0.2.0",
+      "apiVersion": "1",
+      "permissions": [],
+      "sha256": "<TODO: npm tarball sha256>",
+      "updatedAt": "2026-12-27T00:00:00Z"
+    },
+    {
+      "id": "biliworkshop.jump",
+      "name": "空降助手",
+      "description": "<TODO: 一句话简介>",
+      "author": "BiliWorkshop",
+      "repository": "<TODO: GitHub 仓库地址>",
+      "npmPackage": "<TODO: npm 包名>",
+      "version": "0.4.0",
+      "apiVersion": "1",
+      "permissions": [],
+      "sha256": "<TODO: npm tarball sha256>",
+      "updatedAt": "2026-12-27T00:00:00Z"
+    }
+  ]
+}

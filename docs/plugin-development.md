@@ -20,7 +20,7 @@ my-plugin/
   LICENSE                # 建议/必需：打包时自动附带
   THIRD_PARTY_NOTICES.md # 可选：打包时自动附带
   README.md              # 可选：打包时自动附带
-  dist/                  # pack 输出目录（已被 .gitignore 忽略）
+  dist/                  # pack 默认输出目录（已被 .gitignore 忽略；仓库内建议 --out build/plugins）
 ```
 
 - 插件代码运行在客户端页面的**隔离世界**（isolated world，worldId 1001+）：与页面共享 DOM，但拿不到页面的 JS 全局（`biliBridgePc`、`biliPlayer`、Vue 内部对象），也没有 Node.js `require`。
@@ -130,7 +130,7 @@ npm run build -w @biliworkshop/cli
 | `new <目录>` | 创建插件模板（`manifest.json`、`src/renderer.ts`、`src/bili.d.ts`、`package.json`、`tsconfig.json`、`README.md`）；目录非空会拒绝。 |
 | `build [目录]` | 用 esbuild 将 `src/renderer.ts`（或 `src/index.ts`）打包为 `manifest.entry`（默认 `renderer.js`）：IIFE、browser、`chrome108`。 |
 | `validate [目录]` | 校验 `manifest.json`（id 正则、name/version、pages 非空、permissions 为对象）；不要求入口已存在。 |
-| `pack [目录]` | 要求入口存在；生成 `dist/<id>-<version>.zip`。 |
+| `pack [目录] [--out <目录>]` | 要求入口存在；默认生成 `dist/<id>-<version>.zip`，传 `--out` 时生成 `<目录>/<id>/<版本>/<id>-<version>.zip`。 |
 
 打包内容（`pack`）：
 
@@ -239,7 +239,7 @@ window.bili.host.onDispose(() => ant.unmount())
 ```powershell
 node packages/cli/dist/index.js build plugins/hello
 node packages/cli/dist/index.js validate plugins/hello
-node packages/cli/dist/index.js pack plugins/hello
+node packages/cli/dist/index.js pack plugins/hello --out build/plugins
 ```
 
 更完整的插件示例见 [plugins/jump/README.md](../plugins/jump/README.md)（GPL-3.0-only，基于上游移植/复刻）。

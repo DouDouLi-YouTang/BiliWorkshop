@@ -169,6 +169,44 @@ test('CLI pack includes LICENSE, THIRD_PARTY_NOTICES.md and README.md', () => {
   }
 })
 
+test('CLI pack --out groups artifacts by plugin id and version', () => {
+  assertCliBuilt()
+  const dir = makeTempPlugin(
+    {
+      id: 'test.out',
+      name: 'Out Plugin',
+      version: '1.4.2',
+      license: 'MIT',
+      entry: 'renderer.js',
+      pages: ['index.html']
+    },
+    `window.bili?.host.log('out')\n`
+  )
+  cleanupDirs.push(dir)
+  const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'biliworkshop-cli-out-'))
+  cleanupDirs.push(outRoot)
+
+  const built = runCli(['build', dir])
+  assert.equal(built.status, 0, built.stderr || built.stdout)
+
+  const packed = runCli(['pack', dir, '--out', outRoot])
+  assert.equal(packed.status, 0, packed.stderr || packed.stdout)
+  const zipPath = path.join(outRoot, 'test.out', '1.4.2', 'test.out-1.4.2.zip')
+  assert.ok(fs.existsSync(zipPath), `expected zip at ${zipPath}`)
+  assert.equal(
+    fs.existsSync(path.join(dir, 'dist', 'test.out-1.4.2.zip')),
+    false,
+    '--out must not also write to <plugin dir>/dist'
+  )
+
+  const inlineOut = runCli(['pack', dir, `--out=${outRoot}`])
+  assert.equal(inlineOut.status, 0, inlineOut.stderr || inlineOut.stdout)
+
+  const badFlag = runCli(['pack', dir, '--nope'])
+  assert.notEqual(badFlag.status, 0, 'unknown flags must be rejected')
+  assert.match(badFlag.stderr + badFlag.stdout, /未知参数/)
+})
+
 test('CLI pack succeeds for plugins without optional documentation files', () => {
   assertCliBuilt()
   const dir = makeTempPlugin(

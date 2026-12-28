@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const targets = [
+  'build',
   'packages/sdk/dist',
   'packages/cli/dist',
   'packages/host/dist',

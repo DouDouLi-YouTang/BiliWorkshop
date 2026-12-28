@@ -1,6 +1,6 @@
 # 打包与发布
 
-本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/签名链路的当前状态（M2 尚未实现）。
+本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 尚未实现）。
 
 > **非官方声明**：本项目与哔哩哔哩无隶属关系；修改官方客户端可能违反其用户协议，风险自负。插件不得绕过付费内容、DRM、登录或授权校验，不得分发官方客户端文件。仓库根目录及除 `plugins/jump` 外的代码为 MIT；`plugins/jump` 为 GPL-3.0-only（见 [LICENSE](../LICENSE) 与 [plugins/jump/LICENSE](../plugins/jump/LICENSE)）。
 
@@ -17,7 +17,7 @@ npm run build -w @biliworkshop/cli
 ```powershell
 node packages/cli/dist/index.js validate plugins/jump
 node packages/cli/dist/index.js build plugins/jump
-node packages/cli/dist/index.js pack plugins/jump
+node packages/cli/dist/index.js pack plugins/jump --out build/plugins
 ```
 
 - `build`：esbuild 打包 `src/renderer.ts`（或 `src/index.ts`）→ `manifest.entry`（默认 `renderer.js`），IIFE / browser / `chrome108`；顶部加入确定性许可 banner：
@@ -25,7 +25,7 @@ node packages/cli/dist/index.js pack plugins/jump
   - `GPL-3.0-only` 插件：额外注明 `(corresponding source: <source>/src; license text: <source>/LICENSE)`。
   - banner 不含时间戳或机器绝对路径，构建结果可复现。
 - `validate`：校验 `manifest.json`（id 正则、name/version、pages 非空、permissions 为对象）。
-- `pack`：要求入口存在，生成 `dist/<id>-<version>.zip`。
+- `pack`：要求入口存在。默认生成 `<插件目录>/dist/<id>-<version>.zip`；加 `--out <目录>` 时生成 `<目录>/<id>/<版本>/<id>-<version>.zip`（仓库内约定 `--out build/plugins`）。
 
 `plugins/jump` 也有自己的 `package.json`（`@biliworkshop/plugin-jump`，`license: GPL-3.0-only`），可在插件目录执行（需先构建 CLI）：
 
@@ -45,9 +45,9 @@ npm run pack
 - `assets/`（如存在，递归包含）
 - 插件目录下存在的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`
 
-`plugins/jump` 的 zip（`plugins/jump/dist/biliworkshop.jump-0.4.0.zip`）因此会包含 `LICENSE`（GPLv3 全文）、`THIRD_PARTY_NOTICES.md`、`README.md`、`manifest.json`、`renderer.js` 与 `assets/`。GPLv3 的对应源码（Corresponding Source）位于仓库 `plugins/jump/src`；分发 zip 时应同时提供公开源码仓库地址/版本（例如 Release 页面与 tag）。
+`plugins/jump` 的 zip（`build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip`）因此会包含 `LICENSE`（GPLv3 全文）、`THIRD_PARTY_NOTICES.md`、`README.md`、`manifest.json`、`renderer.js` 与 `assets/`。GPLv3 的对应源码（Corresponding Source）位于仓库 `plugins/jump/src`；分发 zip 时应同时提供公开源码仓库地址/版本（例如 Release 页面与 tag）。
 
-> `plugins/jump/dist/*.zip` 是 Release 产物，已被 `.gitignore` 忽略，**不要提交到仓库**；构建后作为 GitHub Release 资产上传。
+> 根 `build/` 下的 zip 是 Release 产物，已被 `.gitignore` 忽略，**不要提交到仓库**；构建后作为 GitHub Release 资产上传。
 
 ## 3. 许可证与第三方声明
 
@@ -65,40 +65,45 @@ npm run pack
 - `plugins/jump/renderer.js` 与 `plugins/hello/renderer.js` 是**已提交**的生成产物，带确定性许可 banner。
 - `npm run check:renderer` 会备份当前 `plugins/jump/renderer.js`，用当前源码重新构建并比较 SHA-256；若不一致则恢复原文件并报错退出（提示运行 `npm run build:plugins` 后提交）。CI 在合并前执行该检查。
 - 修改 `plugins/jump/src` 后必须重建并提交 `renderer.js`；`plugins/hello` 同理（`npm run build:plugins` 同时构建两者）。
-- `npm run clean` 清理各包 `dist/` 与 `plugins/*/dist/`，但保留已提交的 `plugins/*/renderer.js`。
+- `npm run clean` 清理根 `build/`、各包 `dist/` 与 `plugins/*/dist/`，但保留已提交的 `plugins/*/renderer.js`。
 - 不要在 `renderer.js` 中手动修改内容（会被下一次构建覆盖，且 `check:renderer` 会失败）。
 
-## 5. 本地安装与 Release 分发
+## 5. 本地安装与分发
 
-当前（M1）支持的安装方式：
+当前（M1）支持的本地安装方式：
 
-1. 本地 zip：在客户端内管理器“已安装”页点击“安装 zip”，选择 `dist/<id>-<version>.zip`。
+1. 本地 zip：在客户端内管理器“已安装”页点击“安装 zip”，选择 `build/plugins/<id>/<版本>/<id>-<version>.zip`（未用 `--out` 时是 `<插件目录>/dist/<id>-<version>.zip`）。
 2. 开发目录：将插件目录复制到 `%APPDATA%\BiliWorkshop\plugins-dev\<id>\`（包含 `manifest.json` 与入口），Host 监听变化并热切换。
 
-发布到 Release 时，建议：
+商店分发（M2 设计，见 [plugin-store.md](./plugin-store.md)）：
 
-- 为插件源码打 tag，附上对应源码地址（GPL 插件必须可获取对应源码）；
-- 上传 `dist/<id>-<version>.zip` 作为 Release 资产；
-- 在 Release 说明中列出权限（尤其是 `network` 域名与 `*`）、隐私相关行为与已知边界；
-- 不提交 `dist/*.zip` 到 git；不发布包含个人路径/密钥/真实用户数据的构建产物（`npm run check:paths` 可辅助检查）。
+- 社区插件与未审核插件都发布到 npm，客户端优先从 npmmirror 下载 tarball 并校验 `sha256`；
+- 本地 zip 仅用于开发调试与离线安装，不再作为商店安装来源；
+- 社区插件（`biliworkshop社区`）：由 BiliWorkshop 维护并发布 npm，手工登记到独立 registry 仓库的 `registry.json`；
+- 第三方插件（`未审核`）：自助发布，不需要投稿，也不经人工审核。同时满足以下 4 条后，由 registry 仓库的 Actions 定时收录：
+  1. 公开的 GitHub 仓库，根目录有 `LICENSE`；
+  2. 仓库 topics 含 `biliworkshop-plugin`；
+  3. npm 包的 `package.json` 中 `repository` 指回该仓库（仓库 ↔ npm 包互指）；
+  4. 仓库根目录有合法 `manifest.json` 和入口文件。
+- manifest 的 `id` 不得以 `biliworkshop.` 开头（该命名空间保留给社区插件），建议 `<github用户名>.<插件名>`；
+- 未审核插件安装前 Host 必须弹出完整权限清单，用户逐条确认后才安装；默认手动更新（商店标「可更新」）。
 
-## 6. 商店、签名与索引（M2 现状）
+## 6. 商店、索引与校验（M2 现状）
 
-**M2 尚未实现。** 当前状态：
+**M2 尚未实现。** 设计已定稿，见 [plugin-store.md](./plugin-store.md)。当前状态：
 
-- `registry/` 仅包含 [schema.json](../registry/schema.json) 与 [example-index.json](../registry/example-index.json)（索引字段定义与空示例），详见 [registry/README.md](../registry/README.md)。
-- 管理器“商店”Tab 为空态 + 本地 zip 安装入口；没有 registry 拉取、下载、更新、回滚、撤销提示。
-- 没有 Ed25519 签名/验签实现，也没有签名脚本、私钥或 CI 签名流程；本地安装的插件**未做签名校验**。
-- 没有 GitHub Release/Cloudflare R2/Pages 镜像同步脚本；没有审核 CI 或提交模板。
+- 主仓库 `registry/` 仅保留早期草案 schema 与示例，已不再作为实现依据，见 [registry/README.md](../registry/README.md)；
+- 独立 registry 仓库模板位于 [registry-starter/](../registry-starter/README.md)：`registry.json`（社区区手工登记）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；
+- 管理器“商店”Tab 仍为空态 + 本地 zip 安装入口；没有 registry 拉取、npm 下载、更新提示与权限确认弹窗；
 - 安装目录为 `%APPDATA%\BiliWorkshop\plugins\<id>`（不保留多版本/回滚）。
 
 M2 计划（设计目标，尚未落地）：
 
-- 静态索引 `plugins.json`（`schemaVersion: 1`，字段见 `registry/schema.json`）+ `plugins.json.sig`（Ed25519 对规范化 JSON 的签名）；公钥内置于 Host。
-- 客户端校验顺序：签名 → 版本范围（`minHost`/`clientRange`）→ 下载 zip → `sha256`/`size` → 解压 → 安装。
-- 包存放于 GitHub Release，镜像同步到 Cloudflare R2/Pages；主源失败按顺序回退；不信任单个镜像。
-- 提交审核：作者向 registry 仓库提 PR（元数据 + 公开源码 + Release 资产）；CI 校验 manifest/id/版本/权限、从公开源码构建或验证一致性、禁止远程代码/混淆、扫描危险 API（`eval`、远程动态 import、`new Function` 等）；人工审核后合并并由 CI 签名发布。
-- 安装原子化（版本目录 + `current` 指针 + 回滚）、撤销（`revoked` + 原因）、用户确认更新（不做静默更新）。
-- 第三方插件不得使用 `biliworkshop.*` 官方命名空间；`network: ["*"]` 仅官方插件可用。
+- 商店只分两个区：`biliworkshop社区`（BiliWorkshop 维护、手工登记）与 `未审核`（第三方自助发布、自动收录）；全店统一列表展示，靠标签区分，没有精选区或第三方投稿 PR 通道；
+- 客户端只读静态索引（GitHub Pages / raw），按「GitHub 官方源 → 内置公共镜像 → 用户自定义镜像」回退，全部失败时使用 App 内置快照；客户端不直接调用 GitHub API；
+- 首版不做索引签名，只校验 npm tarball 的 `sha256`；**`sha256` 只能防下载损坏，不防镜像篡改**（索引与哈希来自同一镜像），索引签名（Ed25519）留待后续版本；
+- 安装前校验 manifest `id`（`biliworkshop.*` 为社区保留，与已装插件冲突则拒绝）与 `apiVersion` 兼容性；当前 Host 不支持的 `apiVersion` 在商店里置灰、禁装并提示原因；
+- 权限模型与社区插件一致，由 Host 正常拦截；未审核插件安装前必须弹出权限清单逐条确认；未审核插件默认手动更新；
+- 举报入口跳转到 GitHub 新建 issue（带插件 id、版本、仓库）；确认恶意后加入 Host 内置的本地黑名单（随版本发布），不做远端黑名单。
 
-在 M2 落地前，请通过源码/Release 自行审查插件；不要安装来源不明的 zip。
+在 M2 落地前，管理器“商店”Tab 仅为空态 + 本地 zip 安装入口；请只安装来源可信的插件。

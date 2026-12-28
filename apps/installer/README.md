@@ -43,11 +43,14 @@ Tauri 配置位于 `src-tauri/tauri.conf.json`：
 
 ## 安装包
 
-`npm run build -w @biliworkshop/installer`（Tauri 打包）产物：
+`npm run build -w @biliworkshop/installer`（Tauri 打包）产物，`postbuild` 会自动复制到仓库根 `build/client/<版本>/`：
 
 ```text
-apps/installer/src-tauri/target/release/bundle/nsis/BiliWorkshop_0.1.0_x64-setup.exe   # 约 2.33 MiB
+apps/installer/src-tauri/target/release/bundle/nsis/BiliWorkshop_0.1.0_x64-setup.exe   # Tauri 原始位置
+build/client/0.1.0/BiliWorkshop_0.1.0_x64-setup.exe                                  # 复制后的交付位置
 ```
+
+复制脚本为 `scripts/copy-client-bundle.mjs`（从 `tauri.conf.json` 读版本）；`npm run build:app`（`--no-bundle`）不产安装包，脚本只会打印警告并正常退出。
 
 安装包为按用户安装（NSIS），包含 `biliworkshop-installer.exe` 与 `bwcli.exe`；当前**未做代码签名**，Windows SmartScreen 可能提示未知发布者。
 

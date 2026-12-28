@@ -35,7 +35,7 @@ npm install
 | `npm run notices` | 重新生成根目录 `THIRD_PARTY_NOTICES.md`（npm 依赖许可清单） |
 | `npm run notices -- --check` | 校验 `THIRD_PARTY_NOTICES.md` 是否最新（CI 使用） |
 | `npm run check:paths` | 扫描源码/文档/构建产物中的个人绝对路径（CI 使用） |
-| `npm run clean` | 删除各包 `dist/`、`plugins/*/dist/`、`apps/installer/dist/` 与 `*.tsbuildinfo`；保留已提交的 `plugins/*/renderer.js`、`node_modules` 与 Cargo `target/` |
+| `npm run clean` | 删除根 `build/`、各包 `dist/`、`plugins/*/dist/`、`apps/installer/dist/` 与 `*.tsbuildinfo`；保留已提交的 `plugins/*/renderer.js`、`node_modules` 与 Cargo `target/` |
 
 ## 插件构建
 
@@ -44,11 +44,12 @@ npm install
 ```powershell
 node packages/cli/dist/index.js validate plugins/jump
 node packages/cli/dist/index.js build plugins/jump   # 或在 plugins/jump 下执行 npm run build
-node packages/cli/dist/index.js pack plugins/jump    # 生成 plugins/jump/dist/biliworkshop.jump-0.4.0.zip
+node packages/cli/dist/index.js pack plugins/jump --out build/plugins
+# 生成 build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip
 ```
 
 - 构建产物 `plugins/jump/renderer.js`（以及 `plugins/hello/renderer.js`）是**已提交**的生成文件，文件头带确定性许可 banner；修改 `plugins/jump/src` 后请重新构建并提交，`npm run check:renderer` 会校验一致性。
-- `plugins/jump/dist/*.zip` 是 Release 产物，已被 `.gitignore` 忽略，不提交到仓库。
+- 仓库内的可分发产物统一放到根 `build/`（已被 `.gitignore` 忽略，不提交）：插件 zip 在 `build/plugins/<插件 id>/<版本>/`，客户端安装包在 `build/client/<版本>/`。不加 `--out` 时 `pack` 仍写插件目录下的 `dist/`。
 - `plugins/jump/package.json` 声明了 Vue/Antdv Next 等 devDependencies 与 `build`/`pack` 脚本；依赖已由根 `npm install`（workspaces）安装。
 
 插件开发细节见 [plugin-development.md](plugin-development.md)。
@@ -63,7 +64,8 @@ node packages/cli/dist/index.js pack plugins/jump    # 生成 plugins/jump/dist/
 # 仅构建安装器前端（Vite；产物 apps/installer/dist）
 npm run build:web -w @biliworkshop/installer
 
-# 完整 Tauri 构建：prebuild 会先构建 host/preload，再生成 NSIS 安装包
+# 完整 Tauri 构建：prebuild 先构建 host/preload，再生成 NSIS 安装包；
+# postbuild 会把安装包复制到仓库根 build/client/<版本>/
 npm run build -w @biliworkshop/installer
 ```
 

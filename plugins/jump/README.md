@@ -82,7 +82,7 @@ npm run check:renderer        # 校验已提交的 renderer.js 与源码构建�
 
 node packages/cli/dist/index.js validate plugins/jump
 node packages/cli/dist/index.js build plugins/jump
-node packages/cli/dist/index.js pack plugins/jump
+node packages/cli/dist/index.js pack plugins/jump --out build/plugins
 ```
 
 或在 `plugins/jump` 目录执行（`package.json` 已声明脚本与 Vue/Antdv Next 依赖）：
@@ -94,5 +94,5 @@ npm run pack
 ```
 
 - 构建产物：`plugins/jump/renderer.js`（已提交，带确定性许可 banner；修改 `src/` 后请重新构建并提交，`npm run check:renderer` 会校验一致性）。
-- 打包产物：`plugins/jump/dist/biliworkshop.jump-0.4.0.zip`（Release 资产，**不提交**；zip 内含 `manifest.json`、`renderer.js`、`assets/` 以及 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`）。
+- 打包产物：`build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip`（Release 资产，**不提交**；zip 内含 `manifest.json`、`renderer.js`、`assets/` 以及 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`）。`npm run pack` 已带 `--out ../../build/plugins`。
 - 安装到 `%APPDATA%\BiliWorkshop\plugins-dev\`（开发热重载）或通过管理器“安装 zip”。

@@ -28,7 +28,7 @@
 - 运行时：Host、Preload、隔离世界 `bili` API、生命周期（`bili.host.onDispose`、热注入与自动清理）、SDK、CLI、zip 安装/卸载、dev 热重载已完成；`biliBridgePc` 白名单桥接尚未实现。
 - 内嵌插件市场（Vue 3 + Antdv Next）：已安装 / 商店空态 / 设置 / 关于、详情抽屉、搜索筛选、确认弹窗与 Toast；已完成桌面浏览器与模拟面板验证，待真实客户端 Chromium 108 复验。
 - 空降助手 v0.4.0（`biliworkshop.jump`，GPL-3.0-only）：Vue 3 + Antdv Next 运行时注入（`permissions.antd: true`、`@biliworkshop/ui` 的 `createAntApp`），旧版宿主 UI 桥（`bili.ui.dialog/notify/toast`）保留为 legacy；社区/镜像数据、自动跳过/撤销/静音/倍速/高能时刻、提示卡片、原生进度条标记、提交/投票、白名单、UP 主片头与正则规则、WebDAV 备份、首页缩略图标签与搬运视频绑定；AI 字幕与本地弹幕兜底保留。功能基于上游移植/复刻，差异见 [plugins/jump/README.md](plugins/jump/README.md)。
-- M2（商店数据链路 / Ed25519 签名 / 下载更新回滚 / 镜像）**尚未实现**：当前仅支持本地 zip 安装、开发目录热重载与本地设置；`registry/` 目前提供 schema 与示例索引，见 [registry/README.md](registry/README.md)。
+- M2（商店数据链路 / 下载更新 / 镜像回退）**尚未实现**：当前仅支持本地 zip 安装、开发目录热重载与本地设置；设计已定稿，见 [docs/plugin-store.md](docs/plugin-store.md)，独立 registry 仓库初始模板见 [registry-starter/](registry-starter/README.md)。
 - 未配置 lint/format 脚本；使用 TypeScript strict 类型检查、`node:test` 自动化测试与构建产物一致性校验。
 
 ## 关键事实
@@ -38,7 +38,7 @@
 - 安装器已从 Electron 迁移到 **Tauri 2 + Rust + Vue 3 + Vite + Tailwind CSS v4 + Antdv Next**，release exe 约 9.8 MB，NSIS 安装包约 2.33 MiB；安装器与内嵌插件市场均只面向 Windows 桌面，不做移动端适配。
 - 兼容性验证：补丁版已在客户端副本验证，保留客户端原有的 `.appkey` 与 asar 完整性元数据，仅替换根 `index.js`，客户端启动正常；客户端资源更新不会覆盖安装目录的 `app.asar`。这只是与当前客户端版本的兼容性验证，不是对任何授权、付费或完整性检查的绕过。
 - 第三方插件运行在隔离世界，通过受控 `bili` API 工作；隔离世界不是安全沙箱（插件仍能访问共享 DOM），请只安装可信来源的插件。
-- 插件商店（M2 规划，尚未实现）计划采用静态 registry + GitHub Release + Cloudflare 镜像，Ed25519 签名 + SHA-256 校验。
+- 插件商店（M2 规划，尚未实现）计划采用静态索引 + npm 公共包（npmmirror 国内下载）+ GitHub 镜像回退；只分 `biliworkshop社区` 与 `未审核` 两个标签，首版只做 SHA-256 校验、不做索引签名。
 
 ## 快速开始
 
@@ -65,7 +65,8 @@ npm run clean          # 清理各包 dist、插件 dist zip 与安装器前端 
 npm run build                                          # 或先构建 CLI：npm run build -w @biliworkshop/cli
 node packages/cli/dist/index.js validate plugins/jump
 node packages/cli/dist/index.js build plugins/jump     # 或在 plugins/jump 下执行 npm run build
-node packages/cli/dist/index.js pack plugins/jump      # 生成 plugins/jump/dist/biliworkshop.jump-0.4.0.zip
+node packages/cli/dist/index.js pack plugins/jump --out build/plugins
+# 生成 build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip
 ```
 
 安装器构建（可选，需要自行准备 Rust/Tauri 环境）：
@@ -89,7 +90,8 @@ npm run build -w @biliworkshop/installer       # 完整 Tauri 构建（先构建
 
 - `plugins/jump/renderer.js` 与 `plugins/hello/renderer.js` 是已提交的生成产物，由 `@biliworkshop/cli` 从 `plugins/*/src` 构建；文件头包含确定性许可 banner（名称、版本、许可证、源码目录；GPL 插件注明对应源码与许可文本位置）。
 - `npm run check:renderer` 会重新构建 `plugins/jump` 并比较 SHA-256，确保提交的 `renderer.js` 与源码一致；修改插件源码后请运行 `npm run build:plugins` 并提交更新后的 `renderer.js`。
-- `plugins/jump/dist/*.zip` 是 Release 产物，已被 `.gitignore` 忽略，不提交到仓库；打包内容包含 `manifest.json`、入口文件、`assets/`，以及插件目录下存在的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`。
+- 可分发产物统一放在根 `build/`（已被 `.gitignore` 忽略，不提交到仓库）：插件 zip 在 `build/plugins/<插件 id>/<版本>/`，客户端安装包在 `build/client/<版本>/`。`pack` 默认仍写插件目录下的 `dist/`，在仓库内打包请加 `--out build/plugins`。
+- zip 内容包含 `manifest.json`、入口文件、`assets/`，以及插件目录下存在的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`。
 
 ## 许可证
 

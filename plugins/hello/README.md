@@ -16,7 +16,8 @@
 npm run build -w @biliworkshop/cli
 node packages/cli/dist/index.js build plugins/hello
 node packages/cli/dist/index.js validate plugins/hello
-node packages/cli/dist/index.js pack plugins/hello    # 生成 plugins/hello/dist/biliworkshop.hello-0.2.0.zip
+node packages/cli/dist/index.js pack plugins/hello --out build/plugins
+# 生成 build/plugins/biliworkshop.hello/0.2.0/biliworkshop.hello-0.2.0.zip
 ```
 
 根 `npm run build` / `npm run build:plugins` 也会构建本插件；`npm run check:paths`、`npm run notices` 等根脚本见 [README](../../README.md)。

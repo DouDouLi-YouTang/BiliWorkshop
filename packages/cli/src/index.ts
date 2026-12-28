@@ -274,7 +274,7 @@ function usage(): void {
   bw-plugin new <目录>       创建插件模板
   bw-plugin build [目录]     用 esbuild 打包 src/renderer.ts -> renderer.js
   bw-plugin validate [目录]  校验 manifest 和入口
-  bw-plugin pack [目录]      生成 dist/<id>-<version>.zip
+  bw-plugin pack [目录] [--out <目录>]  生成 [--out]/<id>/<版本>/<id>-<版本>.zip（默认 <目录>/dist）
 `)
 }
 
@@ -486,8 +486,38 @@ function commandValidate(args: string[]): void {
   console.log(`pages: ${(manifest.pages || []).join(', ')}`)
 }
 
+/**
+ * Parses `pack [目录] [--out <目录>]`. Both `--out <dir>` and `--out=<dir>` are
+ * accepted so npm scripts can pass either form. Unknown `--flags` are rejected
+ * instead of being silently treated as a plugin directory.
+ */
+function parsePackArgs(args: string[]): { dir: string; outDir?: string } {
+  let dir = ''
+  let outDir: string | undefined
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!
+    if (arg === '--out') {
+      const value = args[index + 1]
+      if (!value || value.startsWith('--')) throw new Error('--out 需要一个目录参数')
+      outDir = value
+      index += 1
+      continue
+    }
+    if (arg.startsWith('--out=')) {
+      const value = arg.slice('--out='.length)
+      if (!value) throw new Error('--out 需要一个目录参数')
+      outDir = value
+      continue
+    }
+    if (arg.startsWith('--')) throw new Error(`未知参数：${arg}`)
+    if (!dir) dir = arg
+  }
+  return { dir, outDir }
+}
+
 function commandPack(args: string[]): void {
-  const dir = path.resolve(args[0] || '.')
+  const { dir: rawDir, outDir: outDirArg } = parsePackArgs(args)
+  const dir = path.resolve(rawDir || '.')
   const manifest = validatePlugin(dir, true)
   const entry = normalizeEntryPath(manifest.entry || 'renderer.js')
   if (!entry) throw new Error(`manifest.entry 路径非法或越界：${String(manifest.entry)}`)
@@ -573,7 +603,12 @@ function commandPack(args: string[]): void {
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md']) {
     addContainedFile(name)
   }
-  const outDir = resolveWithin(dir, 'dist')!
+  // `--out <dir>` writes <dir>/<plugin id>/<version>/<id>-<version>.zip so release
+  // artifacts can be grouped per plugin and per version; without it the legacy
+  // <plugin dir>/dist/ location is kept so out-of-repo plugin authors are unaffected.
+  const outDir = outDirArg
+    ? path.resolve(outDirArg, manifest.id, manifest.version)
+    : resolveWithin(dir, 'dist')!
   fs.mkdirSync(outDir, { recursive: true })
   const zipPath = path.join(outDir, `${manifest.id}-${manifest.version}.zip`)
   zip.writeZip(zipPath)
