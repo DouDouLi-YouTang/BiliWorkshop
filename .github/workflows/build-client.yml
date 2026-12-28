@@ -1,0 +1,79 @@
+name: Build client installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    name: Windows NSIS installer
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/installer/src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installer
+        # prebuild 构建 host/preload（含 manager、ui-runtime），tauri build 触发
+        # beforeBuildCommand 构建前端并打出 NSIS 安装包，postbuild 复制到
+        # build/client/<版本>/BiliWorkshop_<版本>_x64-setup.exe。
+        run: npm run build -w @biliworkshop/installer
+
+      - name: Resolve version and installer path
+        id: meta
+        shell: bash
+        run: |
+          version="$(node -p "require('./apps/installer/src-tauri/tauri.conf.json').version")"
+          exe="build/client/${version}/BiliWorkshop_${version}_x64-setup.exe"
+          if [ ! -f "$exe" ]; then
+            echo "::error::installer not found at $exe"
+            find build/client -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+          sha256sum "$exe" | awk '{print $1 "  " $2}' > "$exe.sha256"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: biliworkshop-client-${{ steps.meta.outputs.version }}
+          path: |
+            ${{ steps.meta.outputs.exe }}
+            ${{ steps.meta.outputs.exe }}.sha256
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release (tag pushes)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          assets="${{ steps.meta.outputs.exe }} ${{ steps.meta.outputs.exe }}.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $assets --clobber
+          else
+            gh release create "$tag" $assets --title "BiliWorkshop $tag" --generate-notes
+          fi
