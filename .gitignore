@@ -40,3 +40,6 @@ local/
 
 # test coverage
 coverage/
+
+# local npm auth (never commit)
+.npmrc

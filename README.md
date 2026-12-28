@@ -28,7 +28,7 @@
 - 运行时：Host、Preload、隔离世界 `bili` API、生命周期（`bili.host.onDispose`、热注入与自动清理）、SDK、CLI、zip 安装/卸载、dev 热重载已完成；`biliBridgePc` 白名单桥接尚未实现。
 - 内嵌插件市场（Vue 3 + Antdv Next）：已安装 / 商店 / 设置 / 关于、详情抽屉、搜索筛选、确认弹窗与 Toast；已完成桌面浏览器与模拟面板验证，待真实客户端 Chromium 108 复验。
 - 空降助手 v0.4.0（`biliworkshop.jump`，GPL-3.0-only）：Vue 3 + Antdv Next 运行时注入（`permissions.antd: true`、`@biliworkshop/ui` 的 `createAntApp`），旧版宿主 UI 桥（`bili.ui.dialog/notify/toast`）保留为 legacy；社区/镜像数据、自动跳过/撤销/静音/倍速/高能时刻、提示卡片、原生进度条标记、提交/投票、白名单、UP 主片头与正则规则、WebDAV 备份、首页缩略图标签与搬运视频绑定；AI 字幕与本地弹幕兜底保留。功能基于上游移植/复刻，差异见 [plugins/jump/README.md](plugins/jump/README.md)。
-- 插件商店（M2 客户端链路已实现，索引签名与独立 registry 仓库发布待后续）：`biliworkshop社区` / `未审核` 两个标签、搜索排序、置灰禁装、详情抽屉、权限逐条确认弹窗、可更新标记与回滚；索引按「GitHub 官方源 → 内置公共镜像 → 自定义镜像 → 内置快照」回退；npm tarball（npmmirror 优先）+ `sha256` 校验；`apiVersion` 兼容判断与 Host 内置本地黑名单；举报跳 GitHub issue。设计见 [docs/plugin-store.md](docs/plugin-store.md)，独立 registry 仓库初始模板见 [registry-starter/](registry-starter/README.md)（`registry.json` 占位符待外部填写）。
+- 插件商店（M2 客户端链路已实现，索引签名与独立 registry 仓库发布待后续）：`biliworkshop社区` / `未审核` 两个标签、搜索排序、置灰禁装、详情抽屉、权限逐条确认弹窗、可更新标记与回滚；索引按「GitHub 官方源 → 内置公共镜像 → 自定义镜像 → 内置快照」回退；npm tarball（npmmirror 优先）+ `sha256` 校验；`apiVersion` 兼容判断与 Host 内置本地黑名单；举报跳 GitHub issue。独立 registry 仓库初始模板见 [registry-starter/](registry-starter/README.md)（`registry.json` 占位符待外部填写）。
 - 未配置 lint/format 脚本；使用 TypeScript strict 类型检查、`node:test` 自动化测试与构建产物一致性校验。
 
 ## 关键事实
@@ -82,9 +82,7 @@ npm run build -w @biliworkshop/installer       # 完整 Tauri 构建（先构建
 ## 文档
 
 - [docs/](docs/README.md)：[快速开始](docs/getting-started.md)、[插件开发](docs/plugin-development.md)、[权限说明](docs/permissions.md)、[打包与发布](docs/publishing.md)
-- [ARCHITECTURE.md](ARCHITECTURE.md) / [MVP.md](MVP.md)
 - [plugins/jump/README.md](plugins/jump/README.md)、[registry/README.md](registry/README.md)
-- [CONTRIBUTING.md](CONTRIBUTING.md) / [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ## renderer.js 产物策略
 

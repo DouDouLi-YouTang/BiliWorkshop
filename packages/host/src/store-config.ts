@@ -1,9 +1,9 @@
 // Static registry / npm / report configuration for the plugin store.
 // Kept free of Electron imports so URL building and validation can be tested.
 //
-// NOTE: the independent registry repository has not been published yet (see
-// docs/plugin-store.md §9). Update the owner/repo constants below when it is
-// created; the rest of the fallback chain is derived from them.
+// NOTE: the independent registry repository has not been published yet.
+// Update the owner/repo constants below when it is created; the rest of the
+// fallback chain is derived from them.
 
 export const REGISTRY_REPO_OWNER = 'DouDouLi-YouTang'
 export const REGISTRY_REPO_NAME = 'biliworkshop-registry'

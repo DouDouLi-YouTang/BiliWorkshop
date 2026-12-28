@@ -141,4 +141,4 @@ CI 不启动真实客户端；客户端副本上的集成验证需要手动完�
 - **构建插件提示缺少 CLI**：先运行 `npm run build -w @biliworkshop/cli`（或直接 `npm run build`）。
 - **安装器构建失败**：确认已安装 Rust MSVC 工具链、Visual Studio Build Tools 与 WebView2；`npm run build:web -w @biliworkshop/installer` 不需要 Rust。
 - **插件权限/网络请求失败**：检查 `manifest.json` 的 `permissions` 与 `docs/permissions.md`；`bili.http` 默认仅允许 HTTPS，HTTP 仅限本机回环地址。
-- **更多问题**：见 [ARCHITECTURE.md](../ARCHITECTURE.md) 的“待验证与未决问题”与 [SECURITY.md](../SECURITY.md)。
+- **更多问题**：检查上面的常见问题与各包 README；如仍有疑问，欢迎在仓库中提交 issue。

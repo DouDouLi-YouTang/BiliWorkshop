@@ -75,7 +75,7 @@ npm run pack
 1. 本地 zip：在客户端内管理器“已安装”页点击“安装 zip”，选择 `build/plugins/<id>/<版本>/<id>-<version>.zip`（未用 `--out` 时是 `<插件目录>/dist/<id>-<version>.zip`）。
 2. 开发目录：将插件目录复制到 `%APPDATA%\BiliWorkshop\plugins-dev\<id>\`（包含 `manifest.json` 与入口），Host 监听变化并热切换。
 
-商店分发（M2 设计，见 [plugin-store.md](./plugin-store.md)）：
+商店分发（M2）：
 
 - 社区插件与未审核插件都发布到 npm，客户端优先从 npmmirror 下载 tarball 并校验 `sha256`；
 - 本地 zip 仅用于开发调试与离线安装，不再作为商店安装来源；
@@ -90,7 +90,7 @@ npm run pack
 
 ## 6. 商店、索引与校验（M2 现状）
 
-**M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。设计见 [plugin-store.md](./plugin-store.md)。当前状态：
+**M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。当前状态：
 
 - 主仓库 `registry/` 仅保留早期草案 schema 与示例，已不再作为实现依据，见 [registry/README.md](../registry/README.md)；
 - 独立 registry 仓库模板位于 [registry-starter/](../registry-starter/README.md)：`registry.json`（社区区手工登记）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；**独立 registry 仓库尚未发布**，`registry.json` 中的 `<TODO>` 占位符待填写，因此客户端当前会回退到内置空快照；
