@@ -41,6 +41,11 @@ const loadingVersions = ref(false)
 const logText = ref('')
 const logLoading = ref(false)
 const logError = ref('')
+const storeRef = ref<{ refresh(): void } | null>(null)
+
+function onStorePluginsChanged(list: ManagerPlugin[]): void {
+  plugins.value = Array.isArray(list) ? list : plugins.value
+}
 
 const paths = props.bridge.paths()
 const selectedPlugin = computed(() => plugins.value.find((item) => item.id === selectedId.value) || null)
@@ -307,7 +312,12 @@ defineExpose({
         @install="installZip"
         @refresh="refresh(true)"
       />
-      <StoreView v-else-if="tab === 'store'" @install="installZip" />
+      <StoreView
+        v-else-if="tab === 'store'"
+        ref="storeRef"
+        :bridge="bridge"
+        @plugins-changed="onStorePluginsChanged"
+      />
       <SettingsView
         v-else-if="tab === 'settings'"
         :versions="versions"

@@ -787,7 +787,169 @@ const mockBridge: ManagerBridge = {
       logsDir: 'C:\\Users\\demo\\AppData\\Roaming\\BiliWorkshop\\logs'
     }
   },
-  close() {}
+  close() {},
+  async storeCatalog() {
+    await new Promise((resolve) => setTimeout(resolve, 220))
+    const meta = (label: string, count: number) => ({
+      sourceKind: 'official-pages' as const,
+      sourceLabel: label,
+      sourceId: 'github-pages',
+      sourceUrl: 'https://example.github.io/biliworkshop-registry/registry.json',
+      generatedAt: '2026-12-27T00:00:00Z',
+      pluginCount: count,
+      attempts: [{ kind: 'official-pages' as const, id: 'github-pages', url: 'https://example.github.io/biliworkshop-registry/registry.json', ok: true, plugins: count }]
+    })
+    return {
+      fetchedAt: new Date().toISOString(),
+      hostVersion: '0.1.0',
+      supportedApiVersions: [1],
+      customMirrors: [],
+      sections: { registry: meta('GitHub 官方源（Pages）', 2), community: meta('GitHub 官方源（Pages）', 3) },
+      plugins: [
+        {
+          id: 'biliworkshop.jump',
+          name: '空降助手',
+          description: '跳过赞助广告、片头片尾、三连提醒，支持多方数据源、提交投票、高亮与桌面工作台。',
+          author: 'BiliWorkshop',
+          repository: 'https://github.com/DouDouLi-YouTang/BiliWorkshop',
+          npmPackage: '@biliworkshop/plugin-jump',
+          version: '0.5.0',
+          apiVersion: 1,
+          permissions: ['dom', 'player', 'storage', 'ui', 'antd', 'clipboard', 'network:*'],
+          keywords: ['跳过', 'sponsorblock'],
+          sha256: 'a'.repeat(64),
+          updatedAt: '2026-12-26T12:00:00Z',
+          zone: 'community' as const,
+          blacklisted: false,
+          compatible: true,
+          installedVersion: '0.1.0',
+          installedSource: 'installed' as const,
+          storeInstalled: false,
+          updateAvailable: false,
+          devConflict: false
+        },
+        {
+          id: 'biliworkshop.hello',
+          name: 'Hello',
+          description: 'BiliWorkshop 最小示例插件，用于验证隔离世界 API。',
+          author: 'BiliWorkshop',
+          repository: 'https://github.com/DouDouLi-YouTang/BiliWorkshop',
+          npmPackage: '@biliworkshop/plugin-hello',
+          version: '0.2.0',
+          apiVersion: 1,
+          permissions: ['dom', 'player', 'storage', 'ui'],
+          keywords: ['示例'],
+          sha256: 'b'.repeat(64),
+          updatedAt: '2026-12-25T12:00:00Z',
+          zone: 'community' as const,
+          blacklisted: false,
+          compatible: true,
+          storeInstalled: false,
+          updateAvailable: false,
+          devConflict: false
+        },
+        {
+          id: 'alice.auto-scroll',
+          name: '自动滚动',
+          description: '自动滚动评论区与推荐列表。',
+          author: 'alice',
+          repository: 'https://github.com/alice/bw-auto-scroll',
+          npmPackage: 'bw-auto-scroll',
+          version: '1.2.0',
+          apiVersion: 1,
+          permissions: ['ui', 'storage'],
+          keywords: ['滚动'],
+          sha256: 'c'.repeat(64),
+          updatedAt: '2026-12-26T08:00:00Z',
+          zone: 'unreviewed' as const,
+          blacklisted: false,
+          compatible: true,
+          storeInstalled: false,
+          updateAvailable: false,
+          devConflict: false
+        },
+        {
+          id: 'bob.future-plugin',
+          name: '未来插件',
+          description: '需要更高版本插件 API 的示例。',
+          author: 'bob',
+          repository: 'https://github.com/bob/bw-future',
+          npmPackage: 'bw-future',
+          version: '2.0.0',
+          apiVersion: 2,
+          permissions: ['dom', 'network:*'],
+          keywords: ['示例'],
+          sha256: 'd'.repeat(64),
+          updatedAt: '2026-12-24T08:00:00Z',
+          zone: 'unreviewed' as const,
+          blacklisted: false,
+          compatible: false,
+          incompatibleReason: '插件要求 apiVersion 2，当前 Host 仅支持 apiVersion 1',
+          storeInstalled: false,
+          updateAvailable: false,
+          devConflict: false
+        },
+        {
+          id: 'mallory.evil',
+          name: '恶意插件',
+          description: '已被列入本地黑名单的示例。',
+          author: 'mallory',
+          repository: 'https://github.com/mallory/bw-evil',
+          npmPackage: 'bw-evil',
+          version: '1.0.0',
+          apiVersion: 1,
+          permissions: ['dom', 'network:*'],
+          keywords: [],
+          sha256: 'e'.repeat(64),
+          updatedAt: '2026-12-23T08:00:00Z',
+          zone: 'unreviewed' as const,
+          blacklisted: true,
+          blacklistReason: '插件 mallory.evil 已被列入本地黑名单：窃取登录态',
+          compatible: true,
+          storeInstalled: false,
+          updateAvailable: false,
+          devConflict: false
+        }
+      ]
+    }
+  },
+  async storePrepareInstall(request) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const plugin = (await mockBridge.storeCatalog?.({}))?.plugins.find((item) => item.id === request.id)
+    return {
+      token: `mock-${Date.now()}`,
+      mode: request.mode,
+      zone: request.zone,
+      zoneLabel: request.zone === 'community' ? 'biliworkshop社区' : '未审核',
+      id: request.id,
+      name: plugin?.name || request.id,
+      version: request.version,
+      apiVersion: 1,
+      description: plugin?.description || '',
+      author: plugin?.author || '',
+      license: 'MIT',
+      permissions: { dom: true, player: false, storage: true, ui: true, clipboard: false, network: [] },
+      permissionKeys: ['dom', 'storage', 'ui'],
+      npmPackage: request.npmPackage,
+      repository: request.repository,
+      sha256: request.sha256,
+      sourceUrl: `https://registry.npmmirror.com/${request.npmPackage}/-/${request.version}.tgz`,
+      previousVersion: plugin?.installedVersion,
+      previousSha256: 'f'.repeat(64)
+    }
+  },
+  async storeCommitInstall() {
+    return plugins.map((plugin) => ({ ...plugin }))
+  },
+  async storeRollback() {
+    return plugins.map((plugin) => ({ ...plugin }))
+  },
+  async storeOpenReport() {
+    return 'https://github.com/DouDouLi-YouTang/BiliWorkshop/issues/new'
+  },
+  async storeOpenExternal() {
+    return true
+  }
 }
 
 const requestedTab = params.get('tab')
