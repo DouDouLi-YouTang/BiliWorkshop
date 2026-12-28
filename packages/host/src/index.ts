@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -5,6 +6,8 @@ import type { Readable } from 'node:stream'
 import zlib from 'node:zlib'
 import * as yauzl from 'yauzl'
 import { dialog, ipcMain, net, session, shell, webContents } from 'electron'
+import { apiVersionReason, SUPPORTED_API_VERSIONS } from './api-version'
+import { blacklistReason, findBlacklistedPlugin } from './blacklist'
 import {
   checkRedirectTarget,
   filterResponseHeaders,
@@ -12,11 +15,12 @@ import {
   normalizeRedirectUrl,
   sanitizeRequestHeaders
 } from './http-policy'
+import { inspectManifestObject } from './manifest'
 import {
   isPathWithin,
   isValidPluginId,
   isSafeZipEntryName,
-  normalizePluginEntryPath,
+  normalizePluginRelativePath,
   resolvePluginAsset,
   resolvePluginEntry,
   resolveWithin
@@ -30,6 +34,40 @@ import {
   normalizeSettingsSchema,
   type SettingsSchemaLike
 } from './settings-policy'
+import {
+  normalizeCustomMirrors,
+  registrySourceCandidates,
+  sourceKindLabel
+} from './store-config'
+import { fetchStoreIndexWithFallback, type StoreFetchAttempt } from './store-fallback'
+import { downloadBuffer, downloadText, type HostDownloadRequestFactory } from './store-http'
+import {
+  buildStoreReportUrl,
+  isNewerVersion,
+  isNpmPackageName,
+  isStoreVersion,
+  mergeStoreCatalog,
+  type StoreIndexPlugin,
+  type StoreZone
+} from './store-index'
+import {
+  assertSha256,
+  decodeNpmTarball,
+  sha256Hex,
+  tarballUrlsFor
+} from './store-npm'
+import {
+  BUILTIN_SNAPSHOT_COMMUNITY,
+  BUILTIN_SNAPSHOT_REGISTRY
+} from './store-snapshot'
+import {
+  appendBackup,
+  normalizeStoreState,
+  removeInstalledRecord,
+  type StoreBackupRecord,
+  type StoreInstalledRecord,
+  type StoreState
+} from './store-state'
 
 const HOST_VERSION = '0.1.0'
 const APP_NAME = 'BiliWorkshop'
@@ -40,6 +78,11 @@ const MIN_HTTP_TIMEOUT_MS = 1_000
 const MAX_HTTP_TIMEOUT_MS = 120_000
 const MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024
 const MAX_ZIP_ENTRIES = 10_000
+const MAX_STORE_INDEX_BYTES = 2 * 1024 * 1024
+const MAX_TARBALL_BYTES = 50 * 1024 * 1024
+const STORE_INDEX_TIMEOUT_MS = 15_000
+const STORE_TARBALL_TIMEOUT_MS = 60_000
+const STORE_INSTALL_ERROR_PREFIX = 'STORE_INSTALL:'
 
 function resolveHttpTimeoutMs(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_HTTP_TIMEOUT_MS
@@ -69,6 +112,7 @@ interface Manifest {
   id: string
   name: string
   version: string
+  apiVersion: number
   description?: string
   author?: { name?: string; homepage?: string } | string
   license?: string
@@ -104,13 +148,25 @@ const stateDir = path.join(dataDir, 'data')
 const logsDir = path.join(dataDir, 'logs')
 const pluginLogsDir = path.join(logsDir, 'plugins')
 const stateFile = path.join(dataDir, 'plugins-state.json')
+const cacheDir = path.join(dataDir, 'cache')
+const storeStateFile = path.join(cacheDir, 'store-state.json')
+const storeBackupsDir = path.join(cacheDir, 'backups')
 
 function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
 }
 
 function ensureDirs(): void {
-  for (const dir of [dataDir, pluginsDir, pluginsDevDir, stateDir, logsDir, pluginLogsDir]) {
+  for (const dir of [
+    dataDir,
+    pluginsDir,
+    pluginsDevDir,
+    stateDir,
+    logsDir,
+    pluginLogsDir,
+    cacheDir,
+    storeBackupsDir
+  ]) {
     ensureDir(dir)
   }
 }
@@ -221,20 +277,17 @@ function readManifest(dir: string, source: 'dev' | 'installed'): Manifest | unde
   const manifestPath = path.join(dir, 'manifest.json')
   if (!fs.existsSync(manifestPath)) return undefined
   const raw = readJson<Record<string, unknown> | undefined>(manifestPath, undefined)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const rawId = typeof raw.id === 'string' ? raw.id : ''
-  const id = rawId.trim()
-  const name = typeof raw.name === 'string' ? raw.name.trim() : ''
-  if (!id || !name) return undefined
-  if (rawId !== id || !isValidPluginId(id)) {
-    appendHostLog(`插件 ID 非法，已跳过（${source}）：${rawId.slice(0, 80)}`)
+  const inspected = inspectManifestObject(raw)
+  if (!inspected.ok) {
+    appendHostLog(`${inspected.message.slice(0, 200)}，已跳过（${source}）`)
     return undefined
   }
-  const rawEntry = typeof raw.entry === 'string' && raw.entry.trim() ? raw.entry.trim() : 'renderer.js'
-  const entry = normalizePluginEntryPath(rawEntry)
-  const entryPath = entry ? resolvePluginEntry(dir, entry) : undefined
-  if (!entry || !entryPath) {
-    appendHostLog(`插件 ${id} 入口路径非法或越界，已跳过（${source}）：${rawEntry.slice(0, 120)}`)
+  const normalized = inspected.manifest
+  const id = normalized.id
+  const entry = normalized.entry
+  const entryPath = resolvePluginEntry(dir, entry)
+  if (!entryPath) {
+    appendHostLog(`插件 ${id} 入口路径非法或越界，已跳过（${source}）：${entry.slice(0, 120)}`)
     return undefined
   }
   let entryStat: fs.Stats
@@ -259,21 +312,19 @@ function readManifest(dir: string, source: 'dev' | 'installed'): Manifest | unde
     appendHostLog(`插件 ${id} 入口无法解析，已跳过（${source}）`)
     return undefined
   }
-  const pages = Array.isArray(raw.pages)
-    ? raw.pages.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-    : ['index.html', 'player.html']
   const manifest: Manifest = {
-    ...raw,
+    ...normalized.raw,
     id,
-    name,
-    version: typeof raw.version === 'string' ? raw.version : '0.0.0',
-    description: typeof raw.description === 'string' ? raw.description : '',
-    author: (raw.author as Manifest['author']) ?? undefined,
-    license: typeof raw.license === 'string' ? raw.license : 'UNKNOWN',
+    name: normalized.name,
+    version: normalized.version,
+    apiVersion: normalized.apiVersion,
+    description: normalized.description,
+    author: normalized.author,
+    license: normalized.license,
     entry,
-    pages: pages.length > 0 ? pages : ['index.html', 'player.html'],
-    permissions: normalizePermissions(raw.permissions),
-    settings: normalizeSettingsSchema(raw.settings, (message) =>
+    pages: normalized.pages,
+    permissions: normalized.permissions,
+    settings: normalizeSettingsSchema(normalized.settingsRaw, (message) =>
       appendHostLog(`插件 ${id} 设置 schema 警告：${message}`)
     )
   }
@@ -572,6 +623,11 @@ async function installFromZip(zipPath: string): Promise<PluginRecord[]> {
     if (resolvedRoot !== resolvedTemp && !isPathWithin(resolvedTemp, resolvedRoot)) {
       throw new Error('插件包根目录越界')
     }
+    const rawManifest = readJson<unknown>(path.join(root, 'manifest.json'), undefined)
+    const inspected = inspectManifestObject(rawManifest)
+    if (!inspected.ok) {
+      throw new Error(`manifest.json 校验失败：${inspected.message}`)
+    }
     const manifest = readManifest(root, 'installed')
     if (!manifest) throw new Error('manifest.json 校验失败（检查 id/name/entry）')
     const dest = resolveWithin(pluginsDir, manifest.id)
@@ -593,6 +649,8 @@ async function installFromZip(zipPath: string): Promise<PluginRecord[]> {
     const state = loadState()
     defineDataProperty(state.enabled, manifest.id, true)
     saveState(state)
+    // A local zip replaces any store-installed copy of the same id.
+    forgetStoreRecord(manifest.id)
     appendHostLog(`安装插件 ${manifest.id} v${manifest.version}`)
     broadcastPluginsChanged('install', manifest.id)
     return listPlugins()
@@ -623,9 +681,579 @@ function uninstallPlugin(id: string): PluginRecord[] {
   const state = loadState()
   delete state.enabled[pluginId]
   saveState(state)
+  forgetStoreRecord(pluginId)
   appendHostLog(`卸载插件 ${pluginId}`)
   broadcastPluginsChanged('uninstall', pluginId)
   return listPlugins()
+}
+
+/* ------------------------------------------------------------------ */
+/* Plugin store (M2): registry fallback, npm tarball install, updates  */
+/* ------------------------------------------------------------------ */
+
+interface PendingStoreInstall {
+  token: string
+  mode: 'install' | 'update'
+  zone: StoreZone
+  dir: string
+  manifest: Manifest
+  npmPackage: string
+  repository: string
+  sha256: string
+  sourceUrl: string
+  permissionKeys: string[]
+  createdAt: number
+}
+
+const pendingStoreInstalls = new Map<string, PendingStoreInstall>()
+const PENDING_STORE_TTL_MS = 10 * 60 * 1000
+
+function loadStoreState(): StoreState {
+  return normalizeStoreState(readJson<unknown>(storeStateFile, undefined))
+}
+
+function saveStoreState(state: StoreState): void {
+  ensureDir(cacheDir)
+  const json = JSON.stringify(state, null, 2)
+  const temp = `${storeStateFile}.tmp`
+  fs.writeFileSync(temp, json, 'utf8')
+  try {
+    fs.renameSync(temp, storeStateFile)
+  } catch {
+    fs.writeFileSync(storeStateFile, json, 'utf8')
+    try {
+      fs.rmSync(temp, { force: true })
+    } catch {
+      // Ignore cleanup failures.
+    }
+  }
+}
+
+function forgetStoreRecord(id: string): void {
+  const state = loadStoreState()
+  const backups = state.backups[id]
+  if (backups) {
+    for (const backup of backups) {
+      try {
+        fs.rmSync(path.join(storeBackupsDir, backup.dir), { recursive: true, force: true })
+      } catch {
+        // Best effort.
+      }
+    }
+  }
+  if (!state.installed[id] && !backups) return
+  saveStoreState(removeInstalledRecord(state, id))
+}
+
+function removeDirSafe(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+    // Best effort.
+  }
+}
+
+function prunePendingStoreInstalls(): void {
+  const now = Date.now()
+  for (const [token, pending] of pendingStoreInstalls) {
+    if (now - pending.createdAt <= PENDING_STORE_TTL_MS) continue
+    pendingStoreInstalls.delete(token)
+    removeDirSafe(pending.dir)
+  }
+}
+
+function storeSession(): unknown {
+  const anySession = session as unknown as { fromPartition?: (partition: string) => unknown }
+  if (typeof anySession.fromPartition === 'function') {
+    return anySession.fromPartition('biliworkshop-store')
+  }
+  return session.defaultSession
+}
+
+const storeRequestFactory: HostDownloadRequestFactory = (options) =>
+  net.request({
+    url: options.url,
+    method: options.method,
+    session: storeSession(),
+    useSessionCookies: false,
+    headers: options.headers,
+    redirect: options.redirect
+  })
+
+function storeZoneLabel(zone: StoreZone): string {
+  return zone === 'community' ? 'biliworkshop社区' : '未审核'
+}
+
+/** Permission keys derived from a normalized manifest, matching the manager UI. */
+function manifestPermissionKeys(permissions: PermissionSet): string[] {
+  const keys: string[] = []
+  if (permissions.dom) keys.push('dom')
+  if (permissions.player) keys.push('player')
+  if (permissions.storage) keys.push('storage')
+  if (permissions.ui) keys.push('ui')
+  if (permissions.antd) keys.push('antd')
+  if (permissions.clipboard) keys.push('clipboard')
+  if (Array.isArray(permissions.network) && permissions.network.length > 0) keys.push('network')
+  return keys
+}
+
+function validateStoreTarget(payload: any): {
+  zone: StoreZone
+  id: string
+  npmPackage: string
+  version: string
+  sha256: string
+  repository: string
+  apiVersion: unknown
+  mode: 'install' | 'update'
+} {
+  if (!payload || typeof payload !== 'object') throw new Error('无效的商店安装请求')
+  let zone: StoreZone
+  if (payload.zone === 'community') zone = 'community'
+  else if (payload.zone === 'unreviewed') zone = 'unreviewed'
+  else throw new Error('无效的商店区域')
+  const id = typeof payload.id === 'string' ? payload.id.trim() : ''
+  if (!id || !isValidPluginId(id)) throw new Error(`非法插件 ID：${id.slice(0, 80)}`)
+  if (zone === 'community' && !id.startsWith('biliworkshop.')) {
+    throw new Error(`社区插件 ID 必须以 biliworkshop. 开头：${id}`)
+  }
+  if (zone === 'unreviewed' && id.startsWith('biliworkshop.')) {
+    throw new Error(`未审核插件不得使用保留命名空间 biliworkshop.*：${id}`)
+  }
+  const blocked = blacklistReason(id)
+  if (blocked) throw new Error(blocked)
+  const npmPackage = typeof payload.npmPackage === 'string' ? payload.npmPackage.trim() : ''
+  if (!isNpmPackageName(npmPackage)) throw new Error(`npm 包名非法：${npmPackage.slice(0, 80)}`)
+  const version = typeof payload.version === 'string' ? payload.version.trim() : ''
+  if (!isStoreVersion(version)) throw new Error(`版本号非法：${version.slice(0, 80)}`)
+  const sha256 = typeof payload.sha256 === 'string' ? payload.sha256.trim().toLowerCase() : ''
+  if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error('索引缺少合法的 sha256，无法校验插件包')
+  const apiReason = apiVersionReason(payload.apiVersion)
+  if (apiReason) throw new Error(apiReason)
+  const mode: 'install' | 'update' = payload.mode === 'update' ? 'update' : 'install'
+  const repository = typeof payload.repository === 'string' ? payload.repository.trim().slice(0, 500) : ''
+  return { zone, id, npmPackage, version, sha256, repository, apiVersion: payload.apiVersion, mode }
+}
+
+async function downloadTarballWithFallback(
+  npmPackage: string,
+  version: string,
+  sha256: string
+): Promise<{ buffer: Buffer; url: string; attempts: Array<{ url: string; error?: string }> }> {
+  const urls = tarballUrlsFor(npmPackage, version)
+  const attempts: Array<{ url: string; error?: string }> = []
+  let lastError: Error | undefined
+  for (const url of urls) {
+    try {
+      const result = await downloadBuffer(storeRequestFactory, url, {
+        maxBytes: MAX_TARBALL_BYTES,
+        timeoutMs: STORE_TARBALL_TIMEOUT_MS,
+        validateRedirect: (target) => {
+          const host = new URL(target).hostname.toLowerCase()
+          if (!/^(?:[a-z0-9-]+\.)*(?:npmmirror\.com|npmjs\.org|npmjs\.com|taobao\.org|alicdn\.com)$/.test(host)) {
+            throw new Error(`拒绝跳转到未知下载源：${host}`)
+          }
+        }
+      })
+      assertSha256(sha256Hex(result.body), sha256)
+      attempts.push({ url })
+      return { buffer: result.body, url, attempts }
+    } catch (error) {
+      const message = (error as Error)?.message ?? String(error)
+      attempts.push({ url, error: message })
+      lastError = error instanceof Error ? error : new Error(message)
+    }
+  }
+  const details = attempts.map((item) => `${item.url}: ${item.error}`).join('；')
+  throw new Error(`插件包下载或校验失败：${lastError?.message ?? '未知错误'}${details ? `（${details}）` : ''}`)
+}
+
+async function prepareStoreInstall(payload: any): Promise<Record<string, unknown>> {
+  prunePendingStoreInstalls()
+  const target = validateStoreTarget(payload)
+  const installed = pluginById(target.id)
+  const storeState = loadStoreState()
+  const record = storeState.installed[target.id]
+
+  if (target.mode === 'install') {
+    if (installed) {
+      throw new Error(
+        installed.source === 'dev'
+          ? `插件 ID 与开发插件冲突：${target.id}`
+          : `插件 ${target.id} 已安装，请使用更新`
+      )
+    }
+  } else {
+    if (!installed) throw new Error(`插件未安装：${target.id}`)
+    if (installed.source === 'dev') throw new Error(`开发插件不能从商店更新：${target.id}`)
+    if (record && record.zone !== target.zone) {
+      throw new Error(`插件 ${target.id} 的商店区域不一致`)
+    }
+  }
+
+  const download = await downloadTarballWithFallback(target.npmPackage, target.version, target.sha256)
+  const files = decodeNpmTarball(download.buffer)
+
+  const temp = path.join(cacheDir, `store-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+  try {
+    ensureDir(temp)
+    for (const file of files) {
+      const normalized = normalizePluginEntryPathSafe(file.name)
+      if (!normalized) throw new Error(`插件包含非法文件路径：${file.name.slice(0, 120)}`)
+      const destFile = resolveWithin(temp, normalized)
+      if (!destFile) throw new Error(`插件包含非法文件路径：${file.name.slice(0, 120)}`)
+      ensureDir(path.dirname(destFile))
+      fs.writeFileSync(destFile, file.data)
+    }
+    const rawManifest = readJson<unknown>(path.join(temp, 'manifest.json'), undefined)
+    const inspected = inspectManifestObject(rawManifest)
+    if (!inspected.ok) throw new Error(inspected.message)
+    const manifest = readManifest(temp, 'installed')
+    if (!manifest) throw new Error('插件包 manifest.json 校验失败（检查入口文件）')
+    if (manifest.id !== target.id) {
+      throw new Error(`插件包 manifest.id（${manifest.id}）与索引 id（${target.id}）不一致`)
+    }
+    if (manifest.version !== target.version) {
+      throw new Error(`插件包版本（${manifest.version}）与索引版本（${target.version}）不一致`)
+    }
+    const permissionKeys = manifestPermissionKeys(manifest.permissions)
+    const token = crypto.randomBytes(16).toString('hex')
+    pendingStoreInstalls.set(token, {
+      token,
+      mode: target.mode,
+      zone: target.zone,
+      dir: temp,
+      manifest,
+      npmPackage: target.npmPackage,
+      repository: target.repository,
+      sha256: target.sha256,
+      sourceUrl: download.url,
+      permissionKeys,
+      createdAt: Date.now()
+    })
+    return {
+      token,
+      mode: target.mode,
+      zone: target.zone,
+      zoneLabel: storeZoneLabel(target.zone),
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+      apiVersion: manifest.apiVersion,
+      description: manifest.description,
+      author: manifest.author,
+      license: manifest.license,
+      permissions: manifest.permissions,
+      permissionKeys,
+      npmPackage: target.npmPackage,
+      repository: target.repository,
+      sha256: target.sha256,
+      sourceUrl: download.url,
+      previousVersion: record?.version,
+      previousSha256: record?.sha256
+    }
+  } catch (error) {
+    removeDirSafe(temp)
+    throw error
+  }
+}
+
+function normalizePluginEntryPathSafe(name: string): string | undefined {
+  // Reuse the plugin relative-path policy (rejects traversal, drive letters,
+  // ADS colons, reserved names) for extracted tarball files.
+  return normalizePluginRelativePath(name)
+}
+
+function commitStoreInstall(payload: any): PluginRecord[] {
+  const token = typeof payload?.token === 'string' ? payload.token : ''
+  const pending = pendingStoreInstalls.get(token)
+  if (!pending) throw new Error('安装会话已失效，请重新准备安装')
+  pendingStoreInstalls.delete(token)
+  try {
+    if (payload?.confirmed !== true) throw new Error('需要用户确认后才能安装插件')
+    if (pending.zone === 'unreviewed') {
+      const confirmedKeys = Array.isArray(payload?.confirmedPermissionKeys)
+        ? payload.confirmedPermissionKeys.filter((item: unknown): item is string => typeof item === 'string')
+        : []
+      const missing = pending.permissionKeys.filter((key) => !confirmedKeys.includes(key))
+      if (missing.length > 0) {
+        throw new Error(`未审核插件需要逐条确认全部权限（未确认：${missing.join('、')}）`)
+      }
+    }
+    const manifest = pending.manifest
+    const dest = resolveWithin(pluginsDir, manifest.id)
+    if (!dest || path.dirname(dest) !== path.resolve(pluginsDir)) {
+      throw new Error(`插件 ID 对应路径越界：${manifest.id}`)
+    }
+    ensureDir(pluginsDir)
+    const storeState = loadStoreState()
+    const previous = storeState.installed[manifest.id]
+    let backup: StoreBackupRecord | undefined
+    if (pending.mode === 'update') {
+      let existing: fs.Stats | undefined
+      try {
+        existing = fs.lstatSync(dest)
+      } catch {
+        existing = undefined
+      }
+      if (existing && !existing.isSymbolicLink()) {
+        const backupDirName = `${manifest.id}__${Date.now().toString(36)}`
+        const backupPath = path.join(storeBackupsDir, backupDirName)
+        ensureDir(storeBackupsDir)
+        fs.cpSync(dest, backupPath, { recursive: true })
+        const currentManifest = readManifest(dest, 'installed')
+        backup = {
+          version: previous?.version ?? currentManifest?.version ?? '0.0.0',
+          sha256: previous?.sha256 ?? '',
+          zone: previous?.zone ?? pending.zone,
+          npmPackage: previous?.npmPackage ?? pending.npmPackage,
+          repository: previous?.repository ?? pending.repository,
+          backedUpAt: new Date().toISOString(),
+          dir: backupDirName
+        }
+      }
+    }
+    if (fs.existsSync(dest)) {
+      const stat = fs.lstatSync(dest)
+      if (stat.isSymbolicLink()) fs.unlinkSync(dest)
+      else fs.rmSync(dest, { recursive: true, force: true })
+    }
+    fs.cpSync(pending.dir, dest, { recursive: true })
+    const state = loadState()
+    if (pending.mode === 'install') defineDataProperty(state.enabled, manifest.id, true)
+    saveState(state)
+
+    const record: StoreInstalledRecord = {
+      id: manifest.id,
+      zone: pending.zone,
+      version: manifest.version,
+      npmPackage: pending.npmPackage,
+      repository: pending.repository,
+      sha256: pending.sha256,
+      apiVersion: manifest.apiVersion,
+      installedAt: new Date().toISOString(),
+      sourceUrl: pending.sourceUrl
+    }
+    storeState.installed[manifest.id] = record
+    if (backup) {
+      storeState.backups[manifest.id] = appendBackup(storeState.backups[manifest.id], backup)
+    }
+    saveStoreState(storeState)
+    appendHostLog(
+      `${pending.mode === 'update' ? '更新' : '安装'}商店插件 ${manifest.id} v${manifest.version}（${storeZoneLabel(pending.zone)}，sha256=${pending.sha256.slice(0, 12)}…）`
+    )
+    broadcastPluginsChanged(pending.mode === 'update' ? 'update' : 'install', manifest.id)
+    return listPlugins()
+  } finally {
+    removeDirSafe(pending.dir)
+  }
+}
+
+function rollbackStorePlugin(id: string): PluginRecord[] {
+  const pluginId = sanitizeId(id)
+  const blocked = blacklistReason(pluginId)
+  if (blocked) throw new Error(blocked)
+  const storeState = loadStoreState()
+  const list = storeState.backups[pluginId] ?? []
+  const backup = list[list.length - 1]
+  if (!backup) throw new Error(`插件 ${pluginId} 没有可回滚的备份版本`)
+  const backupPath = resolveWithin(storeBackupsDir, backup.dir)
+  if (!backupPath || !fs.existsSync(backupPath)) {
+    storeState.backups[pluginId] = list.slice(0, -1)
+    saveStoreState(storeState)
+    throw new Error(`插件 ${pluginId} 的回滚备份已丢失`)
+  }
+  const dest = resolveWithin(pluginsDir, pluginId)
+  if (!dest || path.dirname(dest) !== path.resolve(pluginsDir)) {
+    throw new Error(`非法插件路径：${pluginId}`)
+  }
+  const restoredManifest = readManifest(backupPath, 'installed')
+  if (!restoredManifest || restoredManifest.id !== pluginId) {
+    throw new Error(`插件 ${pluginId} 的回滚备份无效`)
+  }
+  if (fs.existsSync(dest)) {
+    const stat = fs.lstatSync(dest)
+    if (stat.isSymbolicLink()) fs.unlinkSync(dest)
+    else fs.rmSync(dest, { recursive: true, force: true })
+  }
+  fs.cpSync(backupPath, dest, { recursive: true })
+  removeDirSafe(backupPath)
+  storeState.backups[pluginId] = list.slice(0, -1)
+  const previous = storeState.installed[pluginId]
+  storeState.installed[pluginId] = {
+    id: pluginId,
+    zone: backup.zone,
+    version: restoredManifest.version,
+    npmPackage: backup.npmPackage || previous?.npmPackage || '',
+    repository: backup.repository || previous?.repository || '',
+    sha256: backup.sha256 || previous?.sha256 || '',
+    apiVersion: restoredManifest.apiVersion,
+    installedAt: new Date().toISOString(),
+    sourceUrl: previous?.sourceUrl || ''
+  }
+  if (storeState.backups[pluginId].length === 0) delete storeState.backups[pluginId]
+  saveStoreState(storeState)
+  appendHostLog(`回滚商店插件 ${pluginId} 到 v${restoredManifest.version}`)
+  broadcastPluginsChanged('update', pluginId)
+  return listPlugins()
+}
+
+interface StoreCatalogPlugin extends StoreIndexPlugin {
+  blacklisted: boolean
+  blacklistReason?: string
+  compatible: boolean
+  incompatibleReason?: string
+  installedVersion?: string
+  installedSource?: 'dev' | 'installed'
+  storeInstalled: boolean
+  updateAvailable: boolean
+  rollbackVersion?: string
+  devConflict: boolean
+}
+
+async function refreshStoreCatalog(payload: any): Promise<Record<string, unknown>> {
+  const customMirrors = normalizeCustomMirrors(payload?.customMirrors)
+  const candidates = registrySourceCandidates(customMirrors)
+  const fetchText = (url: string) =>
+    downloadText(storeRequestFactory, url, {
+      maxBytes: MAX_STORE_INDEX_BYTES,
+      timeoutMs: STORE_INDEX_TIMEOUT_MS
+    })
+  const [registryResult, communityResult] = await Promise.all([
+    fetchStoreIndexWithFallback({
+      zone: 'community',
+      file: 'registry.json',
+      candidates,
+      fetchText,
+      snapshot: BUILTIN_SNAPSHOT_REGISTRY
+    }),
+    fetchStoreIndexWithFallback({
+      zone: 'unreviewed',
+      file: 'community.json',
+      candidates,
+      fetchText,
+      snapshot: BUILTIN_SNAPSHOT_COMMUNITY
+    })
+  ])
+  const merged = mergeStoreCatalog({
+    registry: registryResult.index.plugins,
+    community: communityResult.index.plugins
+  })
+  const installedPlugins = scanPlugins()
+  const installedById = new Map(installedPlugins.map((plugin) => [plugin.id, plugin]))
+  const storeState = loadStoreState()
+  const plugins: StoreCatalogPlugin[] = merged.map((plugin) => {
+    const installed = installedById.get(plugin.id)
+    const record = storeState.installed[plugin.id]
+    const incompatibleReason = apiVersionReason(plugin.apiVersion)
+    const blocked = findBlacklistedPlugin(plugin.id)
+    const backups = storeState.backups[plugin.id]
+    return {
+      ...plugin,
+      blacklisted: Boolean(blocked),
+      ...(blocked ? { blacklistReason: blacklistReason(plugin.id) } : {}),
+      compatible: !incompatibleReason,
+      ...(incompatibleReason ? { incompatibleReason } : {}),
+      ...(installed ? { installedVersion: installed.version, installedSource: installed.source } : {}),
+      storeInstalled: Boolean(record),
+      updateAvailable: Boolean(
+        installed &&
+          installed.source === 'installed' &&
+          isNewerVersion(plugin.version, installed.version)
+      ),
+      ...(backups && backups.length > 0 ? { rollbackVersion: backups[backups.length - 1]!.version } : {}),
+      devConflict: Boolean(installed && installed.source === 'dev')
+    }
+  })
+  const sectionMeta = (result: typeof registryResult) => ({
+    sourceKind: result.sourceKind,
+    sourceLabel: sourceKindLabel(result.sourceKind),
+    sourceId: result.sourceId,
+    sourceUrl: result.sourceUrl,
+    generatedAt: result.index.generatedAt,
+    pluginCount: result.index.plugins.length,
+    attempts: result.attempts as StoreFetchAttempt[]
+  })
+  // 社区区插件更新方式为「自动更新」：商店刷新时对通过商店安装的社区插件
+  // 静默更新到索引版本（仍校验 sha256 与 manifest）；未审核区保持手动更新。
+  const autoUpdated: string[] = []
+  const autoUpdateErrors: Array<{ id: string; error: string }> = []
+  for (const plugin of plugins) {
+    if (plugin.zone !== 'community' || !plugin.updateAvailable || !plugin.storeInstalled) continue
+    if (!plugin.compatible || plugin.blacklisted) continue
+    try {
+      const previousVersion = plugin.installedVersion
+      const preview = await prepareStoreInstall({
+        zone: plugin.zone,
+        id: plugin.id,
+        npmPackage: plugin.npmPackage,
+        version: plugin.version,
+        sha256: plugin.sha256,
+        repository: plugin.repository,
+        apiVersion: plugin.apiVersion,
+        mode: 'update'
+      })
+      commitStoreInstall({ token: preview.token, confirmed: true })
+      plugin.installedVersion = plugin.version
+      plugin.updateAvailable = false
+      plugin.storeInstalled = true
+      if (previousVersion) plugin.rollbackVersion = previousVersion
+      autoUpdated.push(plugin.id)
+    } catch (error) {
+      autoUpdateErrors.push({ id: plugin.id, error: (error as Error)?.message ?? String(error) })
+      appendHostLog(`社区插件自动更新失败 ${plugin.id}: ${(error as Error)?.message ?? String(error)}`)
+    }
+  }
+  return {
+    fetchedAt: new Date().toISOString(),
+    hostVersion: HOST_VERSION,
+    supportedApiVersions: [...SUPPORTED_API_VERSIONS],
+    customMirrors,
+    sections: {
+      registry: sectionMeta(registryResult),
+      community: sectionMeta(communityResult)
+    },
+    plugins,
+    autoUpdated,
+    autoUpdateErrors
+  }
+}
+
+async function openStoreReport(payload: any): Promise<string> {
+  const plugin = {
+    id: typeof payload?.id === 'string' ? payload.id : '',
+    name: typeof payload?.name === 'string' ? payload.name : '',
+    version: typeof payload?.version === 'string' ? payload.version : '',
+    repository: typeof payload?.repository === 'string' ? payload.repository : '',
+    npmPackage: typeof payload?.npmPackage === 'string' ? payload.npmPackage : '',
+    zone: payload?.zone === 'community' ? ('community' as const) : ('unreviewed' as const)
+  }
+  if (!plugin.id) throw new Error('举报缺少插件 ID')
+  const url = buildStoreReportUrl(plugin)
+  if (typeof shell.openExternal === 'function') {
+    await shell.openExternal(url)
+  }
+  return url
+}
+
+const STORE_EXTERNAL_HOSTS = new Set(['github.com', 'www.npmjs.com', 'registry.npmmirror.com'])
+
+async function openStoreExternal(payload: any): Promise<boolean> {
+  const raw = typeof payload?.url === 'string' ? payload.url.trim() : ''
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new Error('无效的链接')
+  }
+  if (url.protocol !== 'https:') throw new Error('只允许打开 https 链接')
+  if (!STORE_EXTERNAL_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error(`不允许打开该站点：${url.hostname}`)
+  }
+  if (typeof shell.openExternal === 'function') {
+    await shell.openExternal(url.toString())
+  }
+  return true
 }
 
 let devWatcherStarted = false
@@ -1137,6 +1765,13 @@ function register(): void {
     }
   })
 
+  handle('biliworkshop:store:catalog', (_event, payload: unknown) => refreshStoreCatalog(payload))
+  handle('biliworkshop:store:prepare-install', (_event, payload: unknown) => prepareStoreInstall(payload))
+  handle('biliworkshop:store:commit-install', (_event, payload: unknown) => commitStoreInstall(payload))
+  handle('biliworkshop:store:rollback', (_event, id: string) => rollbackStorePlugin(id))
+  handle('biliworkshop:store:open-report', (_event, payload: unknown) => openStoreReport(payload))
+  handle('biliworkshop:store:open-external', (_event, payload: unknown) => openStoreExternal(payload))
+
   startDevWatcher()
 }
 
@@ -1158,3 +1793,13 @@ export {
   sanitizeRequestHeaders,
   MAX_HTTP_REDIRECTS
 } from './http-policy'
+export * from './api-version'
+export * from './blacklist'
+export * from './manifest'
+export * from './store-config'
+export * from './store-fallback'
+export * from './store-http'
+export * from './store-index'
+export * from './store-npm'
+export * from './store-state'
+export * from './tar'
