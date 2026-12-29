@@ -241,12 +241,18 @@ test('store catalog falls back from official source to custom mirror and finally
   assert.equal(fromCustom.plugins[1].compatible, true)
   assert.equal(fromCustom.plugins[1].updateAvailable, false)
 
-  // Everything fails -> built-in snapshot (empty) and attempts recorded.
+  // Everything fails -> built-in snapshot (synced from registry.json) and attempts recorded.
   setRoutes([])
   const snapshot = await invoke('biliworkshop:store:catalog', { customMirrors: [] })
   assert.equal(snapshot.sections.registry.sourceKind, 'snapshot')
   assert.equal(snapshot.sections.community.sourceKind, 'snapshot')
-  assert.deepEqual(snapshot.plugins, [])
+  assert.deepEqual(
+    snapshot.plugins.map((plugin) => plugin.id),
+    ['biliworkshop.jump']
+  )
+  assert.equal(snapshot.plugins[0].zone, 'community')
+  assert.equal(snapshot.plugins[0].npmPackage, '@biliworkshop/plugin-jump')
+  assert.equal(snapshot.sections.community.generatedAt, null)
   assert.ok(
     snapshot.sections.registry.attempts.some((item) => item.kind === 'official-pages' && !item.ok)
   )

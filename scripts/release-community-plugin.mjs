@@ -203,13 +203,21 @@ export function renderRegistrySnapshot(registry) {
 export function replaceRegistrySnapshot(source, registry) {
   const start = source.indexOf('export const BUILTIN_SNAPSHOT_REGISTRY')
   if (start < 0) throw new Error('store-snapshot.ts 里找不到 BUILTIN_SNAPSHOT_REGISTRY')
-  const end = source.indexOf('\n}\n', start)
-  if (end < 0) throw new Error('store-snapshot.ts 的 BUILTIN_SNAPSHOT_REGISTRY 没有结束花括号')
   if (!source.includes('export const BUILTIN_SNAPSHOT_COMMUNITY')) {
     throw new Error('store-snapshot.ts 里找不到 BUILTIN_SNAPSHOT_COMMUNITY')
   }
-  const block = renderRegistrySnapshot(registry)
-  return `${source.slice(0, start)}${block}\n${source.slice(end + 3)}`
+  // Match the closing brace of the constant at column 0, whether the file
+  // uses LF or CRLF line endings (local Windows checkouts get CRLF).
+  const rest = source.slice(start)
+  const endMatch = rest.match(/\r?\n}\r?\n|\r?\n}$/)
+  if (!endMatch || endMatch.index === undefined) {
+    throw new Error('store-snapshot.ts 的 BUILTIN_SNAPSHOT_REGISTRY 没有结束花括号')
+  }
+  const eol = source.includes('\r\n') ? '\r\n' : '\n'
+  const block = renderRegistrySnapshot(registry).replace(/\n/g, eol)
+  const before = source.slice(0, start)
+  const after = rest.slice(endMatch.index + endMatch[0].length)
+  return `${before}${block}${eol}${after}`
 }
 
 function readJson(file) {
