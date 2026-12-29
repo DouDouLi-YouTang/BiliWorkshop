@@ -1,6 +1,6 @@
 {
   "name": "@biliworkshop/plugin-jump",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "BiliWorkshop Jump plugin (based on BilibiliSponsorBlock/plugin)",
   "license": "GPL-3.0-only",

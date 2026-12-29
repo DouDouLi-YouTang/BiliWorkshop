@@ -45,7 +45,7 @@ npm install
 node packages/cli/dist/index.js validate plugins/jump
 node packages/cli/dist/index.js build plugins/jump   # 或在 plugins/jump 下执行 npm run build
 node packages/cli/dist/index.js pack plugins/jump --out build/plugins
-# 生成 build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip
+# 生成 build/plugins/biliworkshop.jump/0.4.1/biliworkshop.jump-0.4.1.zip
 ```
 
 - 构建产物 `plugins/jump/renderer.js`（以及 `plugins/hello/renderer.js`）是**已提交**的生成文件，文件头带确定性许可 banner；修改 `plugins/jump/src` 后请重新构建并提交，`npm run check:renderer` 会校验一致性。

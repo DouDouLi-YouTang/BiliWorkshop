@@ -45,7 +45,7 @@ npm run pack
 - `assets/`（如存在，递归包含）
 - 插件目录下存在的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`
 
-`plugins/jump` 的 zip（`build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip`）因此会包含 `LICENSE`（GPLv3 全文）、`THIRD_PARTY_NOTICES.md`、`README.md`、`manifest.json`、`renderer.js` 与 `assets/`。GPLv3 的对应源码（Corresponding Source）位于仓库 `plugins/jump/src`；分发 zip 时应同时提供公开源码仓库地址/版本（例如 Release 页面与 tag）。
+`plugins/jump` 的 zip（`build/plugins/biliworkshop.jump/0.4.1/biliworkshop.jump-0.4.1.zip`）因此会包含 `LICENSE`（GPLv3 全文）、`THIRD_PARTY_NOTICES.md`、`README.md`、`manifest.json`、`renderer.js` 与 `assets/`。GPLv3 的对应源码（Corresponding Source）位于仓库 `plugins/jump/src`；分发 zip 时应同时提供公开源码仓库地址/版本（例如 Release 页面与 tag）。
 
 > 根 `build/` 下的 zip 是 Release 产物，已被 `.gitignore` 忽略，**不要提交到仓库**；构建后作为 GitHub Release 资产上传。
 

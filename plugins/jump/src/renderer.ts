@@ -51,7 +51,7 @@ import {
 } from './ui'
 
 const bili = window.bili as any
-const VERSION = '0.4.0'
+const VERSION = '0.4.1'
 const LOGO = JUMP_LOGO_DATA_URL
 const PAGE = (() => {
   const name = (location.pathname.split('/').pop() || '').toLowerCase()

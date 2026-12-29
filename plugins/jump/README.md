@@ -1,6 +1,6 @@
 # 空降助手（`biliworkshop.jump`）
 
-v0.4.0，运行在客户端 `index.html` 与 `player.html`。界面全部使用 Vue 3 渲染函数 + Antdv Next 组件，直接运行在插件自己的 Shadow DOM 中（`manifest.json` 声明 `permissions.antd: true`，Vue/Ant 运行时由宿主 preload 注入 `globalThis.__BILIWORKSHOP_UI__`，插件构建产物不内联组件库）。功能与原始图标基于 [BilibiliSponsorBlock/plugin](https://github.com/BilibiliSponsorBlock/plugin)（GPL-3.0-only）移植/复刻并适配 BiliWorkshop 插件运行时；与上游的差异见“已知边界”。
+v0.4.1，运行在客户端 `index.html` 与 `player.html`。界面全部使用 Vue 3 渲染函数 + Antdv Next 组件，直接运行在插件自己的 Shadow DOM 中（`manifest.json` 声明 `permissions.antd: true`，Vue/Ant 运行时由宿主 preload 注入 `globalThis.__BILIWORKSHOP_UI__`，插件构建产物不内联组件库）。功能与原始图标基于 [BilibiliSponsorBlock/plugin](https://github.com/BilibiliSponsorBlock/plugin)（GPL-3.0-only）移植/复刻并适配 BiliWorkshop 插件运行时；与上游的差异见“已知边界”。
 
 ## 来源与许可
 
@@ -94,5 +94,5 @@ npm run pack
 ```
 
 - 构建产物：`plugins/jump/renderer.js`（已提交，带确定性许可 banner；修改 `src/` 后请重新构建并提交，`npm run check:renderer` 会校验一致性）。
-- 打包产物：`build/plugins/biliworkshop.jump/0.4.0/biliworkshop.jump-0.4.0.zip`（Release 资产，**不提交**；zip 内含 `manifest.json`、`renderer.js`、`assets/` 以及 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`）。`npm run pack` 已带 `--out ../../build/plugins`。
+- 打包产物：`build/plugins/biliworkshop.jump/0.4.1/biliworkshop.jump-0.4.1.zip`（Release 资产，**不提交**；zip 内含 `manifest.json`、`renderer.js`、`assets/` 以及 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`）。`npm run pack` 已带 `--out ../../build/plugins`。
 - 安装到 `%APPDATA%\BiliWorkshop\plugins-dev\`（开发热重载）或通过管理器“安装 zip”。

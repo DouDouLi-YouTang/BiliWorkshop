@@ -331,7 +331,7 @@ export async function submitSegments(
   return postJson(config, '/api/skipSegments', {
     videoID: bvid,
     userID: config.userID,
-    userAgent: 'BiliWorkshop-Jump/0.4.0',
+    userAgent: 'BiliWorkshop-Jump/0.4.1',
     service: 'bilibili',
     segments
   })

@@ -2,8 +2,11 @@ name: Publish community plugin
 
 # 发布社区插件（plugins/jump → @biliworkshop/plugin-jump）：
 # 1. push 到 main 且 plugins/jump/package.json 变化，或手动 workflow_dispatch；
-# 2. 若该版本还不在 npm：构建插件并 npm publish（首次用 NPM_TOKEN 创建包；之后
-#    由 npm Trusted Publisher（OIDC）发布，OIDC 失败时回退到 NPM_TOKEN）；
+# 2. 若该版本还不在 npm：构建插件并 npm publish。发布步骤不注入 NODE_AUTH_TOKEN——
+#    npm CLI 自动检测 GitHub Actions 的 OIDC 环境并用 Trusted Publisher 换短令牌
+#    （要求 npm >= 11.5.1、Node >= 22.14，本 workflow 用 Node 24）；
+#    NPM_TOKEN secret 仅在 npm 侧的 Trusted Publisher 配置生效前作为兜底保留，
+#    配置验证通过后可删除；
 # 3. 从 npm 取该版本 tarball 的 sha256，按 manifest/package 整条生成
 #    registry.json 条目，用 REGISTRY_TOKEN 检出 registry 仓库、提交并推送
 #    （触发 update-community 重新发布 Pages）；
@@ -11,7 +14,7 @@ name: Publish community plugin
 #    用 GITHUB_TOKEN 推送不会再次触发本 workflow（无循环）。
 # 该版本已在 npm 上时只做 3、4（重跑可补齐上次失败的 registry/快照更新）。
 #
-# 需要的仓库 secrets：NPM_TOKEN、REGISTRY_TOKEN（详见 docs/publishing.md §6.1）。
+# 需要的仓库 secrets：REGISTRY_TOKEN、NPM_TOKEN（首版创建包与回退用；详见 docs/publishing.md §6.1）。
 
 on:
   push:
@@ -76,14 +79,14 @@ jobs:
             exit 1
           }
 
-      - name: Publish to npm
+      - name: Publish to npm (OIDC Trusted Publisher)
         if: steps.meta.outputs.published != 'true'
         working-directory: ${{ env.PLUGIN_DIR }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          npm --version
           # 工作区包声明了 private: true 防止误发；发布副本去掉该标记。
           npm pkg delete private
+          # 不设置 NODE_AUTH_TOKEN：让 npm CLI 走 OIDC Trusted Publisher（短令牌）。
           npm publish --access public
 
       - name: Resolve npm tarball sha256

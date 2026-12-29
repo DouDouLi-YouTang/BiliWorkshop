@@ -29,7 +29,7 @@ test('buildCommunityEntry generates a complete registry entry from plugins/jump'
   assert.equal(entry.id, 'biliworkshop.jump')
   assert.equal(entry.name, '空降助手')
   assert.equal(entry.npmPackage, '@biliworkshop/plugin-jump')
-  assert.equal(entry.version, '0.4.0')
+  assert.equal(entry.version, '0.4.1')
   assert.equal(entry.repository, 'https://github.com/DouDouLi-YouTang/BiliWorkshop')
   assert.equal(entry.apiVersion, '1')
   assert.deepEqual(entry.permissions.slice(0, 6), ['dom', 'player', 'storage', 'ui', 'antd', 'clipboard'])
@@ -65,7 +65,7 @@ test('upsertRegistryEntry replaces an existing plugin id and keeps others', () =
   )
   assert.equal(registry.schemaVersion, 1)
   assert.deepEqual(registry.plugins.map((item) => item.id), ['biliworkshop.hello', 'biliworkshop.jump'])
-  assert.equal(registry.plugins[1].version, '0.4.0')
+  assert.equal(registry.plugins[1].version, '0.4.1')
   assert.equal(registry.plugins[1].sha256, 'a'.repeat(64))
 })
 
@@ -104,7 +104,8 @@ test('publish workflow publishes, updates registry.json and syncs the snapshot',
   assert.match(workflow, /id-token: write/)
   assert.match(workflow, /npm pkg delete private/)
   assert.match(workflow, /npm publish --access public/)
-  assert.match(workflow, /secrets\.NPM_TOKEN/)
+  // The publish step authenticates via OIDC Trusted Publisher: no token env.
+  assert.doesNotMatch(workflow, /NODE_AUTH_TOKEN\s*:/)
   assert.match(workflow, /secrets\.REGISTRY_TOKEN/)
   assert.match(workflow, /release-community-plugin\.mjs npm-meta/)
   assert.match(workflow, /release-community-plugin\.mjs entry/)

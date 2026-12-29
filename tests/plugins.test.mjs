@@ -19,11 +19,11 @@ function runValidate(pluginDir) {
   })
 }
 
-test('plugins/jump manifest matches the expected v0.4.0 GPL plugin metadata', () => {
+test('plugins/jump manifest matches the expected v0.4.1 GPL plugin metadata', () => {
   assert.ok(fs.existsSync(cliPath), 'packages/cli/dist/index.js is missing; build the CLI first')
   const manifest = readJson(path.join(repoRoot, 'plugins', 'jump', 'manifest.json'))
   assert.equal(manifest.id, 'biliworkshop.jump')
-  assert.equal(manifest.version, '0.4.0')
+  assert.equal(manifest.version, '0.4.1')
   assert.equal(manifest.license, 'GPL-3.0-only')
   assert.equal(manifest.entry, 'renderer.js')
   assert.equal(manifest.permissions?.antd, true)
@@ -44,7 +44,7 @@ test('plugins/jump manifest matches the expected v0.4.0 GPL plugin metadata', ()
 
   const result = runValidate(path.join(repoRoot, 'plugins', 'jump'))
   assert.equal(result.status, 0, result.stderr || result.stdout)
-  assert.match(result.stdout, /OK biliworkshop\.jump v0\.4\.0/)
+  assert.match(result.stdout, /OK biliworkshop\.jump v0\.4\.1/)
 })
 
 test('plugins/hello manifest validates as an MIT example plugin', () => {

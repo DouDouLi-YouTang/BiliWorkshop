@@ -13,7 +13,7 @@ export const BUILTIN_SNAPSHOT_REGISTRY: ParsedStoreIndex = {
     author: 'BiliWorkshop; based on BilibiliSponsorBlock contributors',
     repository: 'https://github.com/DouDouLi-YouTang/BiliWorkshop',
     npmPackage: '@biliworkshop/plugin-jump',
-    version: '0.4.0',
+    version: '0.4.1',
     apiVersion: 1,
     permissions: ['dom', 'player', 'storage', 'ui', 'antd', 'clipboard', 'network:bsb.prts.cc', 'network:bsb.mugendaimewtype.com', 'network:api.bilibili.com', 'network:aisubtitle.hdslb.com', 'network:nkbe.top', 'network:sponsor.ajay.app', 'network:*'],
     keywords: ['biliworkshop', 'biliworkshop-plugin', 'bilibili', 'sponsorblock', 'jump'],
