@@ -1,6 +1,13 @@
 name: update-community
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - registry.json
+      - community.json
+      - scripts/**
+      - .github/workflows/update-community.yml
   schedule:
     - cron: "23 * * * *" # 每小时一次（错开整点）
   workflow_dispatch:

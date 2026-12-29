@@ -1,0 +1,140 @@
+name: Publish community plugin
+
+# 发布社区插件（plugins/jump → @biliworkshop/plugin-jump）：
+# 1. push 到 main 且 plugins/jump/package.json 变化，或手动 workflow_dispatch；
+# 2. 若该版本还不在 npm：构建插件并 npm publish（首次用 NPM_TOKEN 创建包；之后
+#    由 npm Trusted Publisher（OIDC）发布，OIDC 失败时回退到 NPM_TOKEN）；
+# 3. 从 npm 取该版本 tarball 的 sha256，按 manifest/package 整条生成
+#    registry.json 条目，用 REGISTRY_TOKEN 检出 registry 仓库、提交并推送
+#    （触发 update-community 重新发布 Pages）；
+# 4. 用 GITHUB_TOKEN 把同一条目写回主仓库 store-snapshot.ts 内置兜底快照。
+#    用 GITHUB_TOKEN 推送不会再次触发本 workflow（无循环）。
+# 该版本已在 npm 上时只做 3、4（重跑可补齐上次失败的 registry/快照更新）。
+#
+# 需要的仓库 secrets：NPM_TOKEN、REGISTRY_TOKEN（详见 docs/publishing.md §6.1）。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/jump/package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write # npm Trusted Publisher（OIDC）
+
+concurrency:
+  group: publish-jump
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish @biliworkshop/plugin-jump
+    runs-on: ubuntu-latest
+    env:
+      NPM_PACKAGE: '@biliworkshop/plugin-jump'
+      PLUGIN_DIR: plugins/jump
+      REGISTRY_REPO: 'DouDouLi-YouTang/biliworkshop-registry'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check whether the version is already on npm
+        id: meta
+        run: |
+          version="$(node -p "require('./${{ env.PLUGIN_DIR }}/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          on_npm="$(npm view "${{ env.NPM_PACKAGE }}@${version}" version 2>/dev/null || true)"
+          if [ "$on_npm" = "$version" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ env.NPM_PACKAGE }}@${version} 已在 npm 上，跳过发布，仅更新 registry 与内置快照"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build plugin
+        if: steps.meta.outputs.published != 'true'
+        run: |
+          npm run build -w @biliworkshop/cli
+          node packages/cli/dist/index.js validate "${{ env.PLUGIN_DIR }}"
+          node packages/cli/dist/index.js build "${{ env.PLUGIN_DIR }}"
+
+      - name: Require renderer.js to match source
+        if: steps.meta.outputs.published != 'true'
+        run: |
+          git diff --exit-code -- "${{ env.PLUGIN_DIR }}/renderer.js" || {
+            echo "::error::${{ env.PLUGIN_DIR }}/renderer.js 与源码不一致，请先在本地运行 npm run build:plugins 并提交"
+            exit 1
+          }
+
+      - name: Publish to npm
+        if: steps.meta.outputs.published != 'true'
+        working-directory: ${{ env.PLUGIN_DIR }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # 工作区包声明了 private: true 防止误发；发布副本去掉该标记。
+          npm pkg delete private
+          npm publish --access public
+
+      - name: Resolve npm tarball sha256
+        id: tarball
+        run: |
+          node scripts/release-community-plugin.mjs npm-meta \
+            "${{ env.NPM_PACKAGE }}" "${{ steps.meta.outputs.version }}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout registry repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.REGISTRY_REPO }}
+          token: ${{ secrets.REGISTRY_TOKEN }}
+          path: registry
+          ref: main
+
+      - name: Update registry.json
+        run: |
+          node scripts/release-community-plugin.mjs entry \
+            --plugin-dir "${{ env.PLUGIN_DIR }}" \
+            --npm-package "${{ env.NPM_PACKAGE }}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --sha256 "${{ steps.tarball.outputs.sha256 }}" \
+            --updated-at "${{ steps.tarball.outputs.updated_at }}" \
+            --registry registry/registry.json
+          node registry/scripts/validate-registry.mjs
+
+      - name: Push registry.json
+        working-directory: registry
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- registry.json; then
+            echo "registry.json is current"
+            exit 0
+          fi
+          git add registry.json
+          git commit -m "registry: ${{ env.NPM_PACKAGE }}@${{ steps.meta.outputs.version }}"
+          git push origin HEAD:main
+
+      - name: Sync built-in snapshot
+        run: |
+          node scripts/release-community-plugin.mjs snapshot \
+            --registry registry/registry.json \
+            --snapshot-file packages/host/src/store-snapshot.ts
+          if git diff --quiet -- packages/host/src/store-snapshot.ts; then
+            echo "store-snapshot.ts is current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/host/src/store-snapshot.ts
+          git commit -m "chore(release): sync store snapshot for ${{ env.NPM_PACKAGE }}@${{ steps.meta.outputs.version }}"
+          git push origin HEAD:main

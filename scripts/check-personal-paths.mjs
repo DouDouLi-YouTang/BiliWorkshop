@@ -28,12 +28,31 @@ const BINARY_EXTENSIONS = new Set([
 ])
 
 // Matches the developer's user-profile path and work-drive path (case-insensitive).
+// Matches Windows user-profile directories (a drive letter followed by /Users/
+// or \Users\ and a user name) and work-drive paths containing a /Work/ or
+// \Work\ segment, in either slash direction and case-insensitive. User names
+// that are obvious placeholders (demo, public, user, example, ...) are allowed
+// so docs and fixtures can keep neutral examples.
+const PLACEHOLDER_USERS = new Set(['demo', 'public', 'user', 'users', 'example', 'test', 'placeholder', '<name>', 'your-name'])
 const PATTERNS = [
-  /[A-Za-z]:\\+Users\\+Dou\b/i,
-  /[A-Za-z]:\/+Users\/+Dou\b/i,
-  /[A-Za-z]:\\+Work\\+/i,
-  /[A-Za-z]:\/+Work\/+/i
+  {
+    pattern: /[A-Za-z]:\\+Users\\+([^\\/\s"'`]+)/i,
+    isAllowed: (match) => PLACEHOLDER_USERS.has(match[1].toLowerCase())
+  },
+  {
+    pattern: /[A-Za-z]:\/+Users\/+([^\\/\s"'`]+)/i,
+    isAllowed: (match) => PLACEHOLDER_USERS.has(match[1].toLowerCase())
+  },
+  { pattern: /[A-Za-z]:\\+Work\\+/i, isAllowed: () => false },
+  { pattern: /[A-Za-z]:\/+Work\/+/i, isAllowed: () => false }
 ]
+
+function matchesPersonalPattern(line) {
+  return PATTERNS.some(({ pattern, isAllowed }) => {
+    const match = line.match(pattern)
+    return Boolean(match) && !isAllowed(match)
+  })
+}
 
 const findings = []
 
@@ -48,7 +67,7 @@ function scanFile(file) {
   }
   const lines = text.split(/\r?\n/)
   for (let i = 0; i < lines.length; i += 1) {
-    if (PATTERNS.some((pattern) => pattern.test(lines[i]))) {
+    if (matchesPersonalPattern(lines[i])) {
       findings.push(`${path.relative(repoRoot, file).split(path.sep).join('/')}:${i + 1}: ${lines[i].trim().slice(0, 160)}`)
     }
   }

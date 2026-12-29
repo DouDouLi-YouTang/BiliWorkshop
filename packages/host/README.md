@@ -52,7 +52,7 @@ npm run build -w @biliworkshop/host
 - `biliBridgePc` 白名单桥接（preload 侧）。
 - 插件 ID/入口路径的完整规范化与根目录包含检查加固（当前仅做字符集、zip 条目与入口存在性校验）。
 - 更细的权限校验与审计。
-- 索引签名（Ed25519）与远端黑名单（设计上不做）；独立 registry 仓库发布后在 `store-config.ts` 填写真实镜像地址并更新 `store-snapshot.ts` 内置快照。
+- 索引签名（Ed25519）与远端黑名单（设计上不做）；内置兜底快照 `store-snapshot.ts` 由主仓库发布 workflow 在发布社区插件时自动同步。
 
 ## 许可
 

@@ -4,6 +4,25 @@
   "private": true,
   "description": "BiliWorkshop Jump plugin (based on BilibiliSponsorBlock/plugin)",
   "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DouDouLi-YouTang/BiliWorkshop.git",
+    "directory": "plugins/jump"
+  },
+  "homepage": "https://github.com/DouDouLi-YouTang/BiliWorkshop/tree/main/plugins/jump",
+  "files": [
+    "manifest.json",
+    "renderer.js",
+    "assets",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "keywords": [
+    "biliworkshop",
+    "biliworkshop-plugin",
+    "bilibili",
+    "sponsorblock",
+    "jump"
+  ],
   "scripts": {
     "build": "node ../../packages/cli/dist/index.js build .",
     "pack": "node ../../packages/cli/dist/index.js pack . --out ../../build/plugins"

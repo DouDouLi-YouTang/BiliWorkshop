@@ -32,6 +32,10 @@ test('plugins/jump manifest matches the expected v0.4.0 GPL plugin metadata', ()
   const pkg = readJson(path.join(repoRoot, 'plugins', 'jump', 'package.json'))
   assert.equal(pkg.private, true)
   assert.equal(pkg.license, 'GPL-3.0-only')
+  assert.equal(pkg.repository?.url, 'git+https://github.com/DouDouLi-YouTang/BiliWorkshop.git')
+  assert.equal(pkg.repository?.directory, 'plugins/jump')
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('manifest.json') && pkg.files.includes('renderer.js'))
+  assert.ok(pkg.keywords.includes('biliworkshop-plugin'))
   assert.equal(pkg.scripts?.build, 'node ../../packages/cli/dist/index.js build .')
   assert.equal(
     pkg.scripts?.pack,

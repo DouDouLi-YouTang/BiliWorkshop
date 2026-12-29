@@ -4,7 +4,7 @@ BiliWorkshop 插件商店的索引仓库（独立仓库，不放在主程序仓�
 
 ## 目录
 
-- `registry.json` — 社区区（`biliworkshop社区`）手工登记，只放 BiliWorkshop 自己维护的插件。
+- `registry.json` — 社区区（`biliworkshop社区`），只放 BiliWorkshop 自己维护的插件；条目由主仓库 `.github/workflows/publish.yml` 在发布社区插件时自动写入（首次发布前为空数组）。
 - `community.json` — 未审核区索引，GitHub Actions 自动生成，**不要手改**。
 - `scripts/validate-registry.mjs` — 校验 `registry.json`。
 - `scripts/build-community.mjs` — 抓 `topic:biliworkshop-plugin` → 核对 4 条门槛 → 生成 `community.json`。
@@ -12,11 +12,12 @@ BiliWorkshop 插件商店的索引仓库（独立仓库，不放在主程序仓�
 
 ## 首次启用
 
-1. 把本目录作为独立仓库的根目录 push 上去（建议仓库名 `biliworkshop-registry`）。
-2. 把 `registry.json` 里的 `<TODO: ...>` 占位符填好（npmPackage / sha256 / description / repository），再跑 `node scripts/validate-registry.mjs` 确认通过。
+1. 把本目录作为独立仓库的根目录 push 上去（仓库名 `biliworkshop-registry`，主仓库 `store-config.ts` 里的地址按 `DouDouLi-YouTang/biliworkshop-registry` 生成）。
+2. 仓库必须是公开的，Pages 与 jsDelivr 才能读取。
 3. 仓库 Settings → Pages → Source 选 **GitHub Actions**。
 4. Actions 里手动跑一次 `update-community`，确认 `community.json` 生成成功。
-5. 索引地址（Pages）：
+5. 社区插件由主仓库的发布 workflow 写入 `registry.json`（需要主仓库 secrets 里的 `REGISTRY_TOKEN`，见主仓库 `docs/publishing.md` §6.1）；写入后 push 到 `main` 会触发 `update-community` 重新发布 Pages。
+6. 索引地址（Pages）：
    - `https://<owner>.github.io/<repo>/registry.json`
    - `https://<owner>.github.io/<repo>/community.json`
 
@@ -27,10 +28,9 @@ BiliWorkshop 插件商店的索引仓库（独立仓库，不放在主程序仓�
 3. npm 包的 `repository` 指回这个 GitHub 仓库；
 4. 仓库根目录有合法 `manifest.json`（`id` 不能以 `biliworkshop.` 开头）和入口文件。
 
-## 需要按项目实际调整的一处
+## 入口字段
 
-`build-community.mjs` 的 `pickEntry(manifest)` 默认依次读 `entry` / `main` / `entryPoint` 找入口文件。
-如果 BiliWorkshop 的 manifest 入口字段叫别的名字，改 `pickEntry()` 这一处即可（代码里已标 `TODO`）。
+`build-community.mjs` 的 `pickEntry(manifest)` 依次读 `entry` / `main` / `entryPoint` 找入口文件；BiliWorkshop 插件的入口字段是 `manifest.entry`。
 
 ## 本地试跑
 

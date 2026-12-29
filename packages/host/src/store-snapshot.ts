@@ -1,7 +1,7 @@
 // App built-in snapshot used when every registry source fails.
-// Kept in sync manually with the published registry; the independent registry
-// repository is not published yet, so both sections start empty. Update this
-// file when the registry goes live.
+// Kept in sync with the published registry; the release workflow rewrites
+// BUILTIN_SNAPSHOT_REGISTRY from registry.json when a community plugin is
+// published. Both sections start empty until the first publish.
 
 import type { ParsedStoreIndex } from './store-index'
 

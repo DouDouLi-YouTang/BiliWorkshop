@@ -26,7 +26,7 @@ my-plugin/
 - 插件代码运行在客户端页面的**隔离世界**（isolated world，worldId 1001+）：与页面共享 DOM，但拿不到页面的 JS 全局（`biliBridgePc`、`biliPlayer`、Vue 内部对象），也没有 Node.js `require`。
 - 第三方插件通过 `window.bili`（宿主 preload 注入）使用受控 API；不能直接在主进程执行，也不开放主世界高级模式。
 - 插件页面由 `manifest.pages` 决定：`index.html`（主窗口）与/或 `player.html`（独立播放器）。
-- 隔离世界**不是安全沙箱**：插件仍可访问共享 DOM/页面内容；真正的防线是公开源码审核、权限声明、用户信任与（M2 计划中的）签名。请只安装可信插件。
+- 隔离世界**不是安全沙箱**：插件仍可访问共享 DOM/页面内容；真正的防线是公开源码、权限声明、用户信任与（商店安装时的）tarball `sha256` 校验（索引签名 Ed25519 留待后续）。请只安装可信插件。
 
 ## 2. manifest.json
 

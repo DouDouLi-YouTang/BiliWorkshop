@@ -1,6 +1,6 @@
 # 打包与发布
 
-本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 客户端链路已实现，索引签名与独立 registry 仓库发布待后续）。
+本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 客户端链路已实现，社区插件由发布 workflow 自动发布 npm 并登记 `registry.json`；索引签名留待后续）。
 
 > **非官方声明**：本项目与哔哩哔哩无隶属关系；修改官方客户端可能违反其用户协议，风险自负。插件不得绕过付费内容、DRM、登录或授权校验，不得分发官方客户端文件。仓库根目录及除 `plugins/jump` 外的代码为 MIT；`plugins/jump` 为 GPL-3.0-only（见 [LICENSE](../LICENSE) 与 [plugins/jump/LICENSE](../plugins/jump/LICENSE)）。
 
@@ -79,7 +79,7 @@ npm run pack
 
 - 社区插件与未审核插件都发布到 npm，客户端优先从 npmmirror 下载 tarball 并校验 `sha256`；
 - 本地 zip 仅用于开发调试与离线安装，不再作为商店安装来源；
-- 社区插件（`biliworkshop社区`）：由 BiliWorkshop 维护并发布 npm，手工登记到独立 registry 仓库的 `registry.json`；
+- 社区插件（`biliworkshop社区`）：由 BiliWorkshop 维护并发布 npm；发布 workflow 会在发布后自动把条目写入独立 registry 仓库的 `registry.json`（并同步主仓库内置兜底快照 `packages/host/src/store-snapshot.ts`），不需要手工登记；
 - 第三方插件（`未审核`）：自助发布，不需要投稿，也不经人工审核。同时满足以下 4 条后，由 registry 仓库的 Actions 定时收录：
   1. 公开的 GitHub 仓库，根目录有 `LICENSE`；
   2. 仓库 topics 含 `biliworkshop-plugin`；
@@ -93,7 +93,7 @@ npm run pack
 **M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。当前状态：
 
 - 主仓库 `registry/` 仅保留早期草案 schema 与示例，已不再作为实现依据，见 [registry/README.md](../registry/README.md)；
-- 独立 registry 仓库模板位于 [registry-starter/](../registry-starter/README.md)：`registry.json`（社区区手工登记）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；**独立 registry 仓库尚未发布**，`registry.json` 中的 `<TODO>` 占位符待填写，因此客户端当前会回退到内置空快照；
+- 独立 registry 仓库（`biliworkshop-registry`）由 [registry-starter/](../registry-starter/README.md) 模板初始化：`registry.json`（社区区，由主仓库发布 workflow 自动写入）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；发布 workflow 见 `.github/workflows/publish.yml`，首次发布前 `registry.json` 为空数组，客户端会回退到内置兜底快照；
 - Host：`apiVersion` 兼容判断（不支持的插件不加载、商店置灰禁装）、本地黑名单、商店 IPC（索引拉取、准备/提交安装、更新、回滚、举报/外部链接）；
 - 管理器“商店”Tab：统一列表 + `biliworkshop社区` / `未审核` 标签、搜索（name/description/npm 包名/keywords）、排序（社区置顶 → `updatedAt` 倒序）、置灰禁装及原因、可更新标记、详情抽屉、自定义镜像设置、权限逐条确认弹窗（未审核插件）；
 - 安装来源：npm tarball（npmmirror 优先，回退 registry.npmjs.org），`sha256` 校验，`id` 校验（`biliworkshop.*` 保留命名空间、冲突拒绝），安装后记录商店来源并保留最近 3 个旧版本备份用于回滚；
@@ -103,5 +103,15 @@ npm run pack
 未实现 / 后续：
 
 - 索引签名（Ed25519）与远端黑名单（设计上不做）；
-- 独立 registry 仓库发布与真实镜像地址配置（见 `packages/host/src/store-config.ts`）；
 - 安装目录为 `%APPDATA%\BiliWorkshop\plugins\<id>`（不保留多版本并行安装，回滚备份存于 `cache\backups\`）。
+
+### 6.1 社区插件发布流程
+
+`plugins/jump`（`@biliworkshop/plugin-jump`）是社区区插件，发布入口在主仓库的 `.github/workflows/publish.yml`：
+
+1. 提升 `plugins/jump/package.json` 与 `plugins/jump/manifest.json` 的 `version`（两者保持一致）并合并到 `main`；push 会触发发布 workflow（也可在 Actions 页手动 `workflow_dispatch`）。
+2. workflow 构建 CLI 与插件、执行 `npm publish`（发布前临时去掉工作区包上的 `private` 标记）；首次以 `NPM_TOKEN` secret 创建包，之后使用 npm 的 OIDC Trusted Publisher（`publish.yml` 需在 npmjs.com 的包设置里配置）。
+3. 发布后从 npm registry 取该版本 tarball 的 `sha256`，按 manifest/package 字段生成整条 `registry.json` 条目：用 `REGISTRY_TOKEN` secret（可写 registry 仓库的细粒度 PAT）提交推送到 `biliworkshop-registry` 的 `main`，触发 Pages 重新发布；再用 `GITHUB_TOKEN` 把同一条目写回主仓库 `packages/host/src/store-snapshot.ts` 作为内置兜底快照。
+4. `biliworkshop-registry` 仓库的 `update-community.yml` 每小时重新抓取 `community.json` 并连同 `registry.json` 一起发布到 GitHub Pages。
+
+发布所需 secrets（主仓库 Settings → Secrets and variables → Actions）：`NPM_TOKEN`（npm 访问令牌）、`REGISTRY_TOKEN`（只能写 `biliworkshop-registry` 的 fine-grained PAT）；主仓库公开后 `REGISTRY_TOKEN` 可改为使用 `GITHUB_TOKEN`（此时 registry 仓库的 Actions 权限需允许主仓库写入，或维持 PAT）。

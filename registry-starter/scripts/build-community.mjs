@@ -75,7 +75,7 @@ async function searchRepos() {
   return all
 }
 
-// TODO: 按 BiliWorkshop 实际的 manifest 字段改这里（入口文件字段）
+// BiliWorkshop 插件的入口字段是 manifest.entry（兼容 main / entryPoint）。
 function pickEntry(manifest) {
   return manifest?.entry ?? manifest?.main ?? manifest?.entryPoint ?? null
 }
