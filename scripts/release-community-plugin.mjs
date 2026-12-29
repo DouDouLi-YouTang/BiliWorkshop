@@ -241,7 +241,10 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function resolveNpmTarball(npmPackage, version, attempts = 8, delayMs = 5000) {
+// npm acknowledges a publish before the version is readable: new versions can
+// take several minutes to show up on registry.npmjs.org (observed 1-6 minutes).
+// Default window: 40 attempts x 15 s = 10 minutes.
+async function resolveNpmTarball(npmPackage, version, attempts = 40, delayMs = 15000) {
   let lastError
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
