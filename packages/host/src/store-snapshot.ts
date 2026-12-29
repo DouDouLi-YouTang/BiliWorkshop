@@ -17,8 +17,8 @@ export const BUILTIN_SNAPSHOT_REGISTRY: ParsedStoreIndex = {
     apiVersion: 1,
     permissions: ['dom', 'player', 'storage', 'ui', 'antd', 'clipboard', 'network:bsb.prts.cc', 'network:bsb.mugendaimewtype.com', 'network:api.bilibili.com', 'network:aisubtitle.hdslb.com', 'network:nkbe.top', 'network:sponsor.ajay.app', 'network:*'],
     keywords: ['biliworkshop', 'biliworkshop-plugin', 'bilibili', 'sponsorblock', 'jump'],
-    sha256: '819d952894a6abc569f3758db5e5c9bf82763f8cc49f21ef9e2c3ea0b3c9308c',
-    updatedAt: '2026-12-29T15:48:54.506Z',
+    sha256: '117f1e48420a0a5eae37e23e99de4777feccdc17d30caebd9e268480118393d5',
+    updatedAt: '2026-12-29T17:05:58.826Z',
     zone: 'community'
   }],
   generatedAt: null
