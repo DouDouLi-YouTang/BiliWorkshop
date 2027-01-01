@@ -62,15 +62,20 @@ pub fn save_state(state: &StateFile) -> Result<(), String> {
     let json = serde_json::to_string_pretty(state).map_err(|error| error.to_string())?;
     let path = state_path();
     let temp = path.with_extension("json.tmp");
-    if let Err(error) = fs::write(&temp, json) {
+    if let Err(error) = fs::write(&temp, &json) {
         let _ = fs::remove_file(&temp);
         return Err(format!("写入状态文件失败：{error}"));
     }
     // On Windows, Rust's `fs::rename` calls MoveFileExW with MOVEFILE_REPLACE_EXISTING,
     // so this replaces the existing state.json instead of failing when the target exists.
-    if let Err(error) = fs::rename(&temp, &path) {
+    // EFS-encrypted or cloud-synced folders can still reject rename-over-existing with
+    // EXDEV/EPERM; fall back to writing the target directly in that case.
+    if fs::rename(&temp, &path).is_err() {
+        if let Err(error) = fs::write(&path, &json) {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("写入状态文件失败：{error}"));
+        }
         let _ = fs::remove_file(&temp);
-        return Err(format!("写入状态文件失败：{error}"));
     }
     Ok(())
 }
