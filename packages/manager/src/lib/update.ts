@@ -5,7 +5,6 @@ export const UPDATE_IGNORED_KEY = 'biliworkshop.manager.update.ignoredVersion'
 export interface UpdateStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
-  removeItem(key: string): void
 }
 
 function defaultStorage(): UpdateStorage | null {
@@ -40,44 +39,20 @@ export function writeIgnoredUpdateVersion(
   }
 }
 
-export function clearIgnoredUpdateVersion(
-  storage: UpdateStorage | null = defaultStorage()
-): void {
-  if (!storage) return
-  try {
-    storage.removeItem(UPDATE_IGNORED_KEY)
-  } catch {
-    // Storage may be unavailable.
-  }
-}
-
 /**
- * Whether an update check result should surface the top banner.
+ * Whether an update should surface the top banner.
  * An ignored version stays hidden until a newer version shows up.
  */
 export function shouldPromptUpdate(
-  result: Pick<ManagerUpdateCheckResult, 'status' | 'latest'> | null | undefined,
+  latest: ManagerUpdateLatest | null | undefined,
   ignoredVersion: string | null | undefined
 ): boolean {
-  if (!result || result.status !== 'update-available' || !result.latest) return false
-  const version = result.latest.version
-  if (!version) return false
-  if (ignoredVersion && ignoredVersion === version) return false
-  return true
+  if (!latest || !latest.version) return false
+  return latest.version !== ignoredVersion
 }
 
 export function normalizeUpdateNotes(notes: string | null | undefined): string {
   return (notes || '').replace(/\r\n?/g, '\n').trim()
-}
-
-export function formatUpdateDate(value: string | null | undefined): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const y = date.getUTCFullYear()
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(date.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
 }
 
 export function formatUpdateSize(bytes: number | null | undefined): string {
@@ -126,4 +101,14 @@ export function updateLatestOrNull(
 ): ManagerUpdateLatest | null {
   if (!result || result.status !== 'update-available') return null
   return result.latest || null
+}
+
+export function updateErrorResult(currentVersion: string, error: string): ManagerUpdateCheckResult {
+  return {
+    status: 'error',
+    currentVersion,
+    checkedAt: null,
+    latest: null,
+    error
+  }
 }

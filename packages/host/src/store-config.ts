@@ -36,7 +36,14 @@ export const REPORT_ISSUE_BASE_URL = `https://github.com/${REGISTRY_REPO_OWNER}/
 
 export const MAX_CUSTOM_MIRRORS = 8
 
-export type IndexFileName = 'registry.json' | 'community.json' | 'latest.json'
+export const INDEX_FILE_NAMES = ['registry.json', 'community.json', 'latest.json'] as const
+
+export type IndexFileName = (typeof INDEX_FILE_NAMES)[number]
+
+const INDEX_FILE_SUFFIX_PATTERN = new RegExp(
+  `/(?:${INDEX_FILE_NAMES.map((name) => name.replace(/\./g, '\\.')).join('|')})$`,
+  'i'
+)
 
 export type RegistrySourceKind =
   | 'official-pages'
@@ -74,13 +81,13 @@ function isLoopbackHostname(hostname: string): boolean {
 /**
  * Normalizes a user-supplied mirror base URL. Accepts `https://` URLs and
  * `http://` for loopback hosts only (local testing); strips a pasted
- * `registry.json` / `community.json` suffix and trailing slashes.
+ * `registry.json` / `community.json` / `latest.json` suffix and trailing slashes.
  */
 export function normalizeMirrorBase(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   let text = raw.trim()
   if (!text || text.length > 2048) return undefined
-  text = text.replace(/\/(?:registry|community)\.json$/i, '')
+  text = text.replace(INDEX_FILE_SUFFIX_PATTERN, '')
   let url: URL
   try {
     url = new URL(text)

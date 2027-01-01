@@ -12,6 +12,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'biliworkshop-update-test-
 
 let updateCheck
 let managerUpdate
+let managerFormat
 let storeConfig
 let releaseLatest
 
@@ -46,6 +47,7 @@ async function bundle(entry, name) {
 before(async () => {
   updateCheck = await bundle('packages/host/src/update-check.ts', 'update-check')
   managerUpdate = await bundle('packages/manager/src/lib/update.ts', 'manager-update')
+  managerFormat = await bundle('packages/manager/src/lib/format.ts', 'manager-format')
   storeConfig = await bundle('packages/host/src/store-config.ts', 'store-config')
   releaseLatest = await import(
     pathToFileURL(path.join(repoRoot, 'scripts', 'release-latest-json.mjs')).href
@@ -99,10 +101,6 @@ test('isUpdateCacheFresh enforces the 24h throttle window', () => {
   const now = Date.parse('2027-01-02T12:00:00Z')
   const fresh = { checkedAt: '2027-01-02T00:00:00Z', latest: latestFixture() }
   assert.equal(updateCheck.isUpdateCacheFresh(fresh, now), true)
-  assert.equal(
-    updateCheck.isUpdateCacheFresh(fresh, now, updateCheck.UPDATE_CHECK_TTL_MS),
-    true
-  )
   // Exactly 24h old is stale.
   const stale = { checkedAt: '2027-01-01T12:00:00Z', latest: latestFixture() }
   assert.equal(updateCheck.isUpdateCacheFresh(stale, now), false)
@@ -303,8 +301,7 @@ function memoryStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
   return {
     getItem: (key) => (data.has(key) ? data.get(key) : null),
-    setItem: (key, value) => data.set(key, String(value)),
-    removeItem: (key) => data.delete(key)
+    setItem: (key, value) => data.set(key, String(value))
   }
 }
 
@@ -313,8 +310,8 @@ test('manager ignore-version storage remembers one ignored version', () => {
   assert.equal(managerUpdate.readIgnoredUpdateVersion(storage), null)
   managerUpdate.writeIgnoredUpdateVersion('0.2.0', storage)
   assert.equal(managerUpdate.readIgnoredUpdateVersion(storage), '0.2.0')
-  managerUpdate.clearIgnoredUpdateVersion(storage)
-  assert.equal(managerUpdate.readIgnoredUpdateVersion(storage), null)
+  managerUpdate.writeIgnoredUpdateVersion('0.3.0', storage)
+  assert.equal(managerUpdate.readIgnoredUpdateVersion(storage), '0.3.0')
 
   const blank = memoryStorage({ [managerUpdate.UPDATE_IGNORED_KEY]: '   ' })
   assert.equal(managerUpdate.readIgnoredUpdateVersion(blank), null)
@@ -325,34 +322,26 @@ test('manager ignore-version storage remembers one ignored version', () => {
     },
     setItem() {
       throw new Error('denied')
-    },
-    removeItem() {
-      throw new Error('denied')
     }
   }
   assert.equal(managerUpdate.readIgnoredUpdateVersion(broken), null)
   assert.doesNotThrow(() => managerUpdate.writeIgnoredUpdateVersion('0.2.0', broken))
-  assert.doesNotThrow(() => managerUpdate.clearIgnoredUpdateVersion(broken))
   assert.equal(managerUpdate.readIgnoredUpdateVersion(null), null)
 })
 
 test('shouldPromptUpdate hides ignored versions until a newer one appears', () => {
   const latest = updateCheck.parseLatestJson(JSON.stringify(latestFixture()))
-  const available = { status: 'update-available', latest }
-  assert.equal(managerUpdate.shouldPromptUpdate(available, null), true)
-  assert.equal(managerUpdate.shouldPromptUpdate(available, '0.2.0'), false)
-  assert.equal(managerUpdate.shouldPromptUpdate(available, '0.1.0'), true)
+  assert.equal(managerUpdate.shouldPromptUpdate(latest, null), true)
+  assert.equal(managerUpdate.shouldPromptUpdate(latest, '0.2.0'), false)
+  assert.equal(managerUpdate.shouldPromptUpdate(latest, '0.1.0'), true)
 
-  const newer = {
-    status: 'update-available',
-    latest: updateCheck.parseLatestJson(JSON.stringify(latestFixture({ version: '0.3.0', tag: 'v0.3.0' })))
-  }
+  const newer = updateCheck.parseLatestJson(
+    JSON.stringify(latestFixture({ version: '0.3.0', tag: 'v0.3.0' }))
+  )
   assert.equal(managerUpdate.shouldPromptUpdate(newer, '0.2.0'), true)
 
-  assert.equal(managerUpdate.shouldPromptUpdate({ status: 'up-to-date', latest: null }, null), false)
-  assert.equal(managerUpdate.shouldPromptUpdate({ status: 'error', latest: null }, null), false)
-  assert.equal(managerUpdate.shouldPromptUpdate({ status: 'update-available', latest: null }, null), false)
   assert.equal(managerUpdate.shouldPromptUpdate(null, null), false)
+  assert.equal(managerUpdate.shouldPromptUpdate(undefined, null), false)
 })
 
 test('describeUpdateState drives the About tab status text', () => {
@@ -386,15 +375,25 @@ test('describeUpdateState drives the About tab status text', () => {
   assert.equal(managerUpdate.updateLatestOrNull({ status: 'update-available', latest }).version, '0.2.0')
   assert.equal(managerUpdate.updateLatestOrNull({ status: 'up-to-date', latest: null }), null)
   assert.equal(managerUpdate.updateLatestOrNull(null), null)
+
+  assert.deepEqual(managerUpdate.updateErrorResult('0.1.0', 'network down'), {
+    status: 'error',
+    currentVersion: '0.1.0',
+    checkedAt: null,
+    latest: null,
+    error: 'network down'
+  })
 })
 
 test('update formatting helpers normalize notes, dates, and sizes', () => {
   assert.equal(managerUpdate.normalizeUpdateNotes('  a\r\nb\rc  '), 'a\nb\nc')
   assert.equal(managerUpdate.normalizeUpdateNotes(null), '')
 
-  assert.equal(managerUpdate.formatUpdateDate('2027-01-01T23:30:00Z'), '2027-01-01')
-  assert.equal(managerUpdate.formatUpdateDate('invalid'), '')
-  assert.equal(managerUpdate.formatUpdateDate(null), '')
+  // Local-time formatting: a local noon always renders as the same calendar day.
+  const localNoon = new Date(2027, 0, 1, 12, 0, 0).toISOString()
+  assert.equal(managerFormat.formatDate(localNoon), '2027-01-01')
+  assert.equal(managerFormat.formatDate('invalid'), '')
+  assert.equal(managerFormat.formatDate(null), '')
 
   assert.equal(managerUpdate.formatUpdateSize(85_412_345), '81.5 MB')
   assert.equal(managerUpdate.formatUpdateSize(2048), '2 KB')
@@ -403,11 +402,30 @@ test('update formatting helpers normalize notes, dates, and sizes', () => {
   assert.equal(managerUpdate.formatUpdateSize(undefined), '')
 })
 
+test('store config strips any registry file suffix from custom mirrors', () => {
+  assert.equal(
+    storeConfig.normalizeMirrorBase('https://mirror.example/reg/registry.json'),
+    'https://mirror.example/reg'
+  )
+  assert.equal(
+    storeConfig.normalizeMirrorBase('https://mirror.example/reg/latest.json'),
+    'https://mirror.example/reg'
+  )
+})
+
 test('check:versions passes for the unified release version', () => {
   const rootPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
-  const output = execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'check-versions.mjs')], {
+  const script = path.join(repoRoot, 'scripts', 'check-versions.mjs')
+  const output = execFileSync(process.execPath, [script], { cwd: repoRoot, encoding: 'utf8' })
+  assert.match(output, new RegExp(`OK \\(${rootPkg.version.replace(/\./g, '\\.')}\\)`))
+
+  const tagged = execFileSync(process.execPath, [script, '--tag', `v${rootPkg.version}`], {
     cwd: repoRoot,
     encoding: 'utf8'
   })
-  assert.match(output, new RegExp(`OK \\(${rootPkg.version.replace(/\./g, '\\.')}\\)`))
+  assert.match(tagged, /OK/)
+  assert.throws(
+    () => execFileSync(process.execPath, [script, '--tag', 'v9.9.9'], { cwd: repoRoot, stdio: 'pipe' }),
+    /Command failed/
+  )
 })

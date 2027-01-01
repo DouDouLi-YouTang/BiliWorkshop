@@ -4,9 +4,11 @@ import { Button, Card, Descriptions, DescriptionsItem } from 'antdv-next'
 import { CloudDownloadOutlined, ReloadOutlined } from '@antdv-next/icons'
 import type { ManagerVersions } from '../bridge'
 import type { AboutUpdateState } from '../lib/update'
+import { APP_VERSION } from '../lib/version'
 
 const props = defineProps<{
   versions: ManagerVersions | null
+  currentVersion: string
   updateState: AboutUpdateState | null
   updateChecking: boolean
 }>()
@@ -16,8 +18,6 @@ const emit = defineEmits<{
   (event: 'view-update'): void
 }>()
 
-const appVersion = typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
-const currentVersion = computed(() => props.versions?.host || appVersion)
 const stateClass = computed(() => {
   switch (props.updateState?.tone) {
     case 'success':
@@ -65,7 +65,7 @@ const stateClass = computed(() => {
           <p class="mt-1 text-[14px] text-white/85">BiliWorkshop 插件市场</p>
         </div>
         <div class="ml-auto text-right text-[13px] leading-relaxed text-white/85">
-          <div class="tabular-nums">Manager {{ appVersion }}</div>
+          <div class="tabular-nums">Manager {{ APP_VERSION }}</div>
           <div v-if="versions?.host" class="tabular-nums">Host {{ versions.host }}</div>
         </div>
       </div>

@@ -15,9 +15,11 @@ import {
   describeUpdateState,
   readIgnoredUpdateVersion,
   shouldPromptUpdate,
+  updateErrorResult,
   updateLatestOrNull,
   writeIgnoredUpdateVersion
 } from './lib/update'
+import { APP_VERSION } from './lib/version'
 import AboutView from './components/AboutView.vue'
 import InstalledView from './components/InstalledView.vue'
 import MarketHeader from './components/MarketHeader.vue'
@@ -65,11 +67,10 @@ const updateModalOpen = ref(false)
 const updateOpening = ref(false)
 const ignoredUpdateVersion = ref<string | null>(readIgnoredUpdateVersion())
 
-const appVersion = typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
-const currentVersion = computed(() => versions.value?.host || appVersion)
+const currentVersion = computed(() => versions.value?.host || APP_VERSION)
 const updateLatest = computed(() => updateLatestOrNull(updateResult.value))
 const updateBannerVisible = computed(() =>
-  shouldPromptUpdate(updateResult.value, ignoredUpdateVersion.value)
+  shouldPromptUpdate(updateLatest.value, ignoredUpdateVersion.value)
 )
 const aboutUpdateState = computed(() =>
   describeUpdateState(updateResult.value, updateChecking.value, updateManualCheck.value)
@@ -116,7 +117,7 @@ async function loadVersions(): Promise<void> {
 async function checkUpdate(force: boolean): Promise<void> {
   if (updateChecking.value) return
   if (typeof props.bridge.checkUpdate !== 'function') return
-  if (force) updateManualCheck.value = true
+  updateManualCheck.value = force
   updateChecking.value = true
   try {
     const result = await props.bridge.checkUpdate({
@@ -125,13 +126,7 @@ async function checkUpdate(force: boolean): Promise<void> {
     })
     updateResult.value = result ?? null
   } catch (cause) {
-    updateResult.value = {
-      status: 'error',
-      currentVersion: currentVersion.value,
-      checkedAt: null,
-      latest: null,
-      error: errMessage(cause)
-    }
+    updateResult.value = updateErrorResult(currentVersion.value, errMessage(cause))
   } finally {
     updateChecking.value = false
   }
@@ -447,6 +442,7 @@ defineExpose({
       <AboutView
         v-else
         :versions="versions"
+        :current-version="currentVersion"
         :update-state="aboutUpdateState"
         :update-checking="updateChecking"
         @check-update="checkUpdate(true)"

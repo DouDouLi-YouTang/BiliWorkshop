@@ -236,6 +236,23 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
+/** Writes JSON via a temp file + rename, falling back to a direct write when rename is blocked. */
+function writeJsonAtomic(file: string, value: unknown): void {
+  const json = JSON.stringify(value, null, 2)
+  const temp = `${file}.tmp`
+  fs.writeFileSync(temp, json, 'utf8')
+  try {
+    fs.renameSync(temp, file)
+  } catch {
+    fs.writeFileSync(file, json, 'utf8')
+    try {
+      fs.rmSync(temp, { force: true })
+    } catch {
+      // Ignore cleanup failures.
+    }
+  }
+}
+
 function loadState(): PluginState {
   const parsed = readJson<Partial<PluginState>>(stateFile, {})
   const enabled: Record<string, boolean> = {}
@@ -251,19 +268,7 @@ function loadState(): PluginState {
 
 function saveState(state: PluginState): void {
   ensureDirs()
-  const json = JSON.stringify(state, null, 2)
-  const temp = `${stateFile}.tmp`
-  fs.writeFileSync(temp, json, 'utf8')
-  try {
-    fs.renameSync(temp, stateFile)
-  } catch {
-    fs.writeFileSync(stateFile, json, 'utf8')
-    try {
-      fs.rmSync(temp, { force: true })
-    } catch {
-      // Ignore cleanup failures.
-    }
-  }
+  writeJsonAtomic(stateFile, state)
 }
 
 function normalizePermissions(input: unknown): PermissionSet {
@@ -725,19 +730,7 @@ function loadStoreState(): StoreState {
 
 function saveStoreState(state: StoreState): void {
   ensureDir(cacheDir)
-  const json = JSON.stringify(state, null, 2)
-  const temp = `${storeStateFile}.tmp`
-  fs.writeFileSync(temp, json, 'utf8')
-  try {
-    fs.renameSync(temp, storeStateFile)
-  } catch {
-    fs.writeFileSync(storeStateFile, json, 'utf8')
-    try {
-      fs.rmSync(temp, { force: true })
-    } catch {
-      // Ignore cleanup failures.
-    }
-  }
+  writeJsonAtomic(storeStateFile, state)
 }
 
 function forgetStoreRecord(id: string): void {
@@ -1242,9 +1235,7 @@ function readUpdateCache(): UpdateCacheFile | undefined {
 function writeUpdateCache(value: UpdateCacheFile): void {
   try {
     ensureDir(cacheDir)
-    const temp = `${updateCacheFile}.tmp`
-    fs.writeFileSync(temp, JSON.stringify(value, null, 2), 'utf8')
-    fs.renameSync(temp, updateCacheFile)
+    writeJsonAtomic(updateCacheFile, value)
   } catch (error) {
     appendHostLog(`写入更新缓存失败：${(error as Error)?.message ?? String(error)}`)
   }
@@ -1386,19 +1377,7 @@ function readManagedSettings(pluginId: string): Record<string, unknown> | undefi
 }
 
 function writeManagedSettings(pluginId: string, values: Record<string, unknown>): void {
-  const file = pluginSettingsFile(pluginId)
-  const temp = `${file}.tmp`
-  fs.writeFileSync(temp, JSON.stringify(values, null, 2), 'utf8')
-  try {
-    fs.renameSync(temp, file)
-  } catch {
-    fs.writeFileSync(file, JSON.stringify(values, null, 2), 'utf8')
-    try {
-      fs.rmSync(temp, { force: true })
-    } catch {
-      // Ignore cleanup failures.
-    }
-  }
+  writeJsonAtomic(pluginSettingsFile(pluginId), values)
 }
 
 function settingsValuesFor(plugin: PluginRecord): Record<string, unknown> {

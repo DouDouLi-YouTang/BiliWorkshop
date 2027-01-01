@@ -103,13 +103,7 @@ export function permissionKeysFor(perms: ManagerPermissionSet): string[] {
 }
 
 /** Formats an ISO timestamp for the store cards. */
-export function formatStoreDate(value: string | null | undefined): string {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
+export { formatDate as formatStoreDate } from './format'
 
 export const STORE_MIRRORS_STORAGE_KEY = 'biliworkshop.manager.storeMirrors'
 

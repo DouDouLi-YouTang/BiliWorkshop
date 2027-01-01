@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { Button, Modal, Tag } from 'antdv-next'
 import { DownloadOutlined } from '@antdv-next/icons'
 import type { ManagerUpdateLatest } from '../bridge'
-import { formatUpdateDate, formatUpdateSize, normalizeUpdateNotes } from '../lib/update'
+import { formatDate } from '../lib/format'
+import { formatUpdateSize, normalizeUpdateNotes } from '../lib/update'
 
 const props = defineProps<{
   open: boolean
@@ -19,7 +20,7 @@ const emit = defineEmits<{
 }>()
 
 const notes = computed(() => normalizeUpdateNotes(props.latest?.notes))
-const published = computed(() => formatUpdateDate(props.latest?.publishedAt))
+const published = computed(() => formatDate(props.latest?.publishedAt))
 const size = computed(() => formatUpdateSize(props.latest?.size))
 const publishedTitle = computed(() => {
   const value = props.latest?.publishedAt
@@ -34,20 +35,18 @@ function close(): void {
 }
 
 function ignore(): void {
-  if (props.busy || !props.latest) return
-  emit('ignore', props.latest.version)
+  if (props.latest) emit('ignore', props.latest.version)
 }
 
 function download(): void {
-  if (props.busy || !props.latest?.downloadUrl) return
-  emit('download', props.latest.downloadUrl)
+  if (props.latest?.downloadUrl) emit('download', props.latest.downloadUrl)
 }
 </script>
 
 <template>
   <Modal
     class="bw-update-modal"
-    :open="open && latest !== null"
+    :open="open"
     :width="560"
     centered
     :destroy-on-hidden="true"

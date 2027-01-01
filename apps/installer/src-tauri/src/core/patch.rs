@@ -64,32 +64,43 @@ fn determine_status(
     (ClientStatus::NotInstalled, "未安装补丁（已恢复原始版本）")
 }
 
+fn build_status(
+    client: &ClientInfo,
+    running: bool,
+    current_hash: &str,
+    patched: bool,
+    entry: Option<&ClientState>,
+) -> ClientStatusResult {
+    let (status, base_message) = determine_status(patched, current_hash, entry);
+    let mut message = base_message.to_string();
+    if running {
+        message.push_str("；客户端正在运行，请先退出");
+    }
+    let mut client = client.clone();
+    client.exe_version = read_exe_version(&client.exe_path);
+    ClientStatusResult {
+        client,
+        status,
+        running,
+        current_hash: current_hash.to_string(),
+        original_hash: entry.map(|value| value.original_hash.clone()),
+        patched_hash: entry.map(|value| value.patched_hash.clone()),
+        backup_path: entry.map(|value| value.backup_path.clone()),
+        installed_at: entry.map(|value| value.installed_at.clone()),
+        runtime_version: entry.and_then(|value| value.runtime_version.clone()),
+        embedded_version: BOOTSTRAP_VERSION.to_string(),
+        message,
+    }
+}
+
 pub fn get_status(input: &str, _logger: &Logger) -> Result<ClientStatusResult, String> {
-    let mut client = resolve_client(input)?;
+    let client = resolve_client(input)?;
     let exe_running = is_exe_running(&client.exe_path);
     let asar_path = PathBuf::from(&client.asar_path);
     let current_hash = sha256_file(&asar_path)?;
     let patched = is_patched(&asar_path);
     let entry = get_client_state(&client.client_dir);
-    let (status, base_message) = determine_status(patched, &current_hash, entry.as_ref());
-    client.exe_version = read_exe_version(&client.exe_path);
-    let mut message = base_message.to_string();
-    if exe_running {
-        message.push_str("；客户端正在运行，请先退出");
-    }
-    Ok(ClientStatusResult {
-        client,
-        status,
-        running: exe_running,
-        current_hash,
-        original_hash: entry.as_ref().map(|value| value.original_hash.clone()),
-        patched_hash: entry.as_ref().map(|value| value.patched_hash.clone()),
-        backup_path: entry.as_ref().map(|value| value.backup_path.clone()),
-        installed_at: entry.as_ref().map(|value| value.installed_at.clone()),
-        runtime_version: entry.as_ref().and_then(|value| value.runtime_version.clone()),
-        embedded_version: BOOTSTRAP_VERSION.to_string(),
-        message,
-    })
+    Ok(build_status(&client, exe_running, &current_hash, patched, entry.as_ref()))
 }
 
 fn safe_status(input: &str, logger: &Logger) -> Option<ClientStatusResult> {
@@ -99,6 +110,38 @@ fn safe_status(input: &str, logger: &Logger) -> Option<ClientStatusResult> {
             logger.warn(format!("读取状态失败：{error}"));
             None
         }
+    }
+}
+
+fn fail_action(client_dir: &str, logger: &Logger, message: impl Into<String>) -> ClientActionResult {
+    ClientActionResult {
+        ok: false,
+        status: safe_status(client_dir, logger),
+        message: message.into(),
+    }
+}
+
+fn install_runtime_files(logger: &Logger) -> Result<(), String> {
+    ensure_runtime_dirs().and_then(|_| write_runtime_files(logger))
+}
+
+fn mark_runtime_current(entry: &mut ClientState) {
+    entry.bootstrap_version = BOOTSTRAP_VERSION.to_string();
+    entry.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
+}
+
+/// Failure result for callers that already hold the status inputs, avoiding a re-hash.
+fn fail_with_status(
+    client: &ClientInfo,
+    current_hash: &str,
+    patched: bool,
+    entry: &ClientState,
+    message: impl Into<String>,
+) -> ClientActionResult {
+    ClientActionResult {
+        ok: false,
+        status: Some(build_status(client, false, current_hash, patched, Some(entry))),
+        message: message.into(),
     }
 }
 
@@ -182,20 +225,12 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
     ));
 
     if is_exe_running(&client.exe_path) {
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: "客户端正在运行，请先完全退出后再安装".to_string(),
-        };
+        return fail_action(&client.client_dir, logger, "客户端正在运行，请先完全退出后再安装");
     }
 
-    if let Err(error) = ensure_runtime_dirs().and_then(|_| write_runtime_files(logger)) {
+    if let Err(error) = install_runtime_files(logger) {
         logger.error(format!("写入运行时文件失败：{error}"));
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: format!("写入运行时文件失败：{error}"),
-        };
+        return fail_action(&client.client_dir, logger, format!("写入运行时文件失败：{error}"));
     }
 
     let asar_path = PathBuf::from(&client.asar_path);
@@ -203,11 +238,7 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
         Ok(hash) => hash,
         Err(error) => {
             logger.error(format!("读取 app.asar 失败：{error}"));
-            return ClientActionResult {
-                ok: false,
-                status: safe_status(&client.client_dir, logger),
-                message: format!("读取 app.asar 失败：{error}"),
-            };
+            return fail_action(&client.client_dir, logger, format!("读取 app.asar 失败：{error}"));
         }
     };
     let patched = is_patched(&asar_path);
@@ -221,8 +252,7 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
                     || existing.bootstrap_version != BOOTSTRAP_VERSION
                 {
                     let mut updated = existing.clone();
-                    updated.bootstrap_version = BOOTSTRAP_VERSION.to_string();
-                    updated.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
+                    mark_runtime_current(&mut updated);
                     if let Err(error) = set_client_state(updated) {
                         logger.warn(format!("更新安装记录失败：{error}"));
                     }
@@ -486,69 +516,59 @@ pub fn refresh_runtime(input: &str, logger: &Logger) -> ClientActionResult {
 
     logger.info(format!("目标客户端：{}", client.client_dir));
     if is_exe_running(&client.exe_path) {
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: "客户端正在运行，请先完全退出后再更新运行时".to_string(),
-        };
+        return fail_action(&client.client_dir, logger, "客户端正在运行，请先完全退出后再更新运行时");
     }
 
     let mut entry = match get_client_state(&client.client_dir) {
         Some(entry) => entry,
-        None => {
-            return ClientActionResult {
-                ok: false,
-                status: safe_status(&client.client_dir, logger),
-                message: "未找到安装记录，请先安装补丁".to_string(),
-            }
-        }
+        None => return fail_action(&client.client_dir, logger, "未找到安装记录，请先安装补丁"),
     };
 
     let asar_path = PathBuf::from(&client.asar_path);
     let current_hash = match sha256_file(&asar_path) {
         Ok(hash) => hash,
-        Err(error) => {
-            return ClientActionResult {
-                ok: false,
-                status: safe_status(&client.client_dir, logger),
-                message: format!("读取 app.asar 失败：{error}"),
-            }
-        }
+        Err(error) => return fail_action(&client.client_dir, logger, format!("读取 app.asar 失败：{error}")),
     };
-    if !is_patched(&asar_path) || entry.patched_hash != current_hash {
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: "补丁状态与安装记录不一致，请重新安装补丁".to_string(),
-        };
+    let patched = is_patched(&asar_path);
+    if determine_status(patched, &current_hash, Some(&entry)).0 != ClientStatus::Patched {
+        return fail_with_status(
+            &client,
+            &current_hash,
+            patched,
+            &entry,
+            "补丁状态与安装记录不一致，请重新安装补丁",
+        );
     }
 
     logger.info(format!("更新运行时文件到 v{BOOTSTRAP_VERSION}…"));
-    if let Err(error) = ensure_runtime_dirs().and_then(|_| write_runtime_files(logger)) {
+    if let Err(error) = install_runtime_files(logger) {
         logger.error(format!("写入运行时文件失败：{error}"));
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: format!("写入运行时文件失败：{error}"),
-        };
+        return fail_with_status(
+            &client,
+            &current_hash,
+            patched,
+            &entry,
+            format!("写入运行时文件失败：{error}"),
+        );
     }
 
-    entry.bootstrap_version = BOOTSTRAP_VERSION.to_string();
-    entry.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
-    if let Err(error) = set_client_state(entry) {
+    mark_runtime_current(&mut entry);
+    if let Err(error) = set_client_state(entry.clone()) {
         logger.error(format!("写入安装记录失败：{error}"));
-        return ClientActionResult {
-            ok: false,
-            status: safe_status(&client.client_dir, logger),
-            message: format!("写入安装记录失败：{error}"),
-        };
+        return fail_with_status(
+            &client,
+            &current_hash,
+            patched,
+            &entry,
+            format!("写入安装记录失败：{error}"),
+        );
     }
 
     let message = format!("运行时已更新到 v{BOOTSTRAP_VERSION}");
     logger.info(&message);
     ClientActionResult {
         ok: true,
-        status: safe_status(&client.client_dir, logger),
+        status: Some(build_status(&client, false, &current_hash, patched, Some(&entry))),
         message,
     }
 }

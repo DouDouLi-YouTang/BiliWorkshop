@@ -11,22 +11,21 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isMainModule, parseArgs } from './lib/cli.mjs'
+import { isReleaseVersion, isSha256 } from './lib/version.mjs'
 
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
-const SHA256_PATTERN = /^[a-f0-9]{64}$/
 const MAX_NOTES_LENGTH = 20000
 
 /** Builds the latest.json document from release facts (validates everything). */
 export function buildLatestJson({ version, tag, notes, downloadUrl, sha256, size, publishedAt }) {
-  if (typeof version !== 'string' || !VERSION_PATTERN.test(version)) {
+  if (!isReleaseVersion(version)) {
     throw new Error(`版本号非法：${String(version)}`)
   }
   if (tag !== `v${version}`) {
     throw new Error(`tag（${String(tag)}）必须等于 v${version}`)
   }
   const sha = String(sha256 ?? '').toLowerCase()
-  if (!SHA256_PATTERN.test(sha)) throw new Error(`sha256 非法：${String(sha256).slice(0, 80)}`)
+  if (!isSha256(sha)) throw new Error(`sha256 非法：${String(sha256).slice(0, 80)}`)
   const bytes = Number(size)
   if (!Number.isInteger(bytes) || bytes <= 0) throw new Error(`size 非法：${String(size)}`)
   let url
@@ -55,22 +54,6 @@ export function buildLatestJson({ version, tag, notes, downloadUrl, sha256, size
   }
 }
 
-function parseArgs(argv) {
-  const args = {}
-  for (let i = 0; i < argv.length; i += 1) {
-    const item = argv[i]
-    if (!item.startsWith('--')) continue
-    const key = item.slice(2)
-    const value = argv[i + 1]
-    if (value === undefined || value.startsWith('--')) args[key] = 'true'
-    else {
-      args[key] = value
-      i += 1
-    }
-  }
-  return args
-}
-
 function commandWrite(argv) {
   const args = parseArgs(argv)
   const notesFile = args['notes-file']
@@ -91,8 +74,7 @@ function commandWrite(argv) {
   console.log(`latest.json 已写入：${out}（v${doc.version}）`)
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2)
   try {
     if (command === 'write') commandWrite(rest)

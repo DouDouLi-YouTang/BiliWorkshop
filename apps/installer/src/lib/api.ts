@@ -12,7 +12,7 @@ export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in
 
 const MOCK_HASH = 'a18e6c58f9283017782acc59dde4e49422232d13865c2d556e9e00a41778c52d'
 const MOCK_HASH_ORIGINAL = '7f34fe2c3a4f39a2a9b0b0b69f6f0d0f2f1e2d3c4b5a69788796a5b4c3d2e1f0'
-const MOCK_EMBEDDED_VERSION = '0.1.0'
+const MOCK_EMBEDDED_VERSION = __BILIWORKSHOP_VERSION__
 const MOCK_RUNTIME_OLD = '0.1.0-m1'
 
 function mockDemoState(): string {

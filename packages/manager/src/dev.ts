@@ -7,6 +7,7 @@ import type {
   ManagerPluginSettings,
   ManagerSettingsSchema
 } from './bridge'
+import { APP_VERSION } from './lib/version'
 
 const jumpIcon =
   'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(jumpIconSvg)
@@ -718,7 +719,7 @@ const mockBridge: ManagerBridge = {
     return plugins.map((plugin) => ({ ...plugin }))
   },
   async versions() {
-    return { host: __BILIWORKSHOP_VERSION__, client: '1.21.1', electron: '22.3.27' }
+    return { host: APP_VERSION, client: '1.21.1', electron: '22.3.27' }
   },
   async pluginLog(id) {
     await new Promise((resolve) => setTimeout(resolve, 120))
@@ -801,7 +802,7 @@ const mockBridge: ManagerBridge = {
     })
     return {
       fetchedAt: new Date().toISOString(),
-      hostVersion: __BILIWORKSHOP_VERSION__,
+      hostVersion: APP_VERSION,
       supportedApiVersions: [1],
       customMirrors: [],
       sections: { registry: meta('GitHub 官方源（Pages）', 2), community: meta('GitHub 官方源（Pages）', 3) },
@@ -956,7 +957,7 @@ const mockBridge: ManagerBridge = {
     if (params.get('update') === '1') {
       return {
         status: 'update-available',
-        currentVersion: __BILIWORKSHOP_VERSION__,
+        currentVersion: APP_VERSION,
         checkedAt,
         latest: {
           version: '0.2.0',
@@ -974,7 +975,7 @@ const mockBridge: ManagerBridge = {
     }
     return {
       status: 'up-to-date',
-      currentVersion: __BILIWORKSHOP_VERSION__,
+      currentVersion: APP_VERSION,
       checkedAt,
       latest: null,
       cached: request?.force !== true

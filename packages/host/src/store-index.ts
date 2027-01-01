@@ -40,6 +40,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
+export function isSha256(value: unknown): value is string {
+  return typeof value === 'string' && SHA256_PATTERN.test(value)
+}
+
 export function isNpmPackageName(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 214 && NPM_PACKAGE_PATTERN.test(value)
 }
@@ -116,7 +120,7 @@ export function normalizeStorePluginEntry(raw: unknown, zone: StoreZone): StoreI
   const version = typeof raw.version === 'string' ? raw.version.trim() : ''
   if (!isStoreVersion(version)) return undefined
   const sha256 = typeof raw.sha256 === 'string' ? raw.sha256.trim().toLowerCase() : ''
-  if (!SHA256_PATTERN.test(sha256)) return undefined
+  if (!isSha256(sha256)) return undefined
 
   return {
     id,

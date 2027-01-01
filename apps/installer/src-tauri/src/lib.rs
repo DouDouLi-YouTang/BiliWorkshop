@@ -46,10 +46,12 @@ async fn status(app: AppHandle, client_path: String) -> Result<ClientStatusResul
         .map_err(|error| format!("任务执行失败：{error}"))?
 }
 
-#[tauri::command]
-async fn patch(app: AppHandle, client_path: String) -> ClientActionResult {
-    let logger = logger_for(&app);
-    match tauri::async_runtime::spawn_blocking(move || patch_client(&client_path, &logger)).await {
+async fn run_action<F>(app: &AppHandle, action: F) -> ClientActionResult
+where
+    F: FnOnce(&Logger) -> ClientActionResult + Send + 'static,
+{
+    let logger = logger_for(app);
+    match tauri::async_runtime::spawn_blocking(move || action(&logger)).await {
         Ok(result) => result,
         Err(error) => ClientActionResult {
             ok: false,
@@ -57,45 +59,26 @@ async fn patch(app: AppHandle, client_path: String) -> ClientActionResult {
             message: format!("任务执行失败：{error}"),
         },
     }
+}
+
+#[tauri::command]
+async fn patch(app: AppHandle, client_path: String) -> ClientActionResult {
+    run_action(&app, move |logger| patch_client(&client_path, logger)).await
 }
 
 #[tauri::command]
 async fn restore(app: AppHandle, client_path: String) -> ClientActionResult {
-    let logger = logger_for(&app);
-    match tauri::async_runtime::spawn_blocking(move || restore_client(&client_path, &logger)).await {
-        Ok(result) => result,
-        Err(error) => ClientActionResult {
-            ok: false,
-            status: None,
-            message: format!("任务执行失败：{error}"),
-        },
-    }
+    run_action(&app, move |logger| restore_client(&client_path, logger)).await
 }
 
 #[tauri::command]
 async fn refresh_runtime(app: AppHandle, client_path: String) -> ClientActionResult {
-    let logger = logger_for(&app);
-    match tauri::async_runtime::spawn_blocking(move || refresh_runtime_core(&client_path, &logger)).await {
-        Ok(result) => result,
-        Err(error) => ClientActionResult {
-            ok: false,
-            status: None,
-            message: format!("任务执行失败：{error}"),
-        },
-    }
+    run_action(&app, move |logger| refresh_runtime_core(&client_path, logger)).await
 }
 
 #[tauri::command]
 async fn launch_a(app: AppHandle, client_path: String) -> ClientActionResult {
-    let logger = logger_for(&app);
-    match tauri::async_runtime::spawn_blocking(move || launch_with_inspector(&client_path, &logger)).await {
-        Ok(result) => result,
-        Err(error) => ClientActionResult {
-            ok: false,
-            status: None,
-            message: format!("任务执行失败：{error}"),
-        },
-    }
+    run_action(&app, move |logger| launch_with_inspector(&client_path, logger)).await
 }
 
 fn open_dir(dir: std::path::PathBuf) -> Result<(), String> {
