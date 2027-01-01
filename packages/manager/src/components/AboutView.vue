@@ -110,7 +110,7 @@ const stateClass = computed(() => {
               <span :class="stateClass" role="status">{{ updateState.text }}</span>
             </template>
           </p>
-          <p class="mt-1 text-[12px] leading-relaxed text-faint">
+          <p class="mt-3 text-[12px] leading-relaxed text-faint">
             打开插件市场时每天自动检查一次 GitHub Releases 上的新版本，也可以手动检查。
           </p>
         </div>

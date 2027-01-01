@@ -397,8 +397,6 @@ defineExpose({
         @change="onFilterChange"
       />
       <span class="text-[12px] text-faint">排序：社区置顶 → 最近更新</span>
-      <div class="flex-1"></div>
-      <Button size="small" @click="installLocalZip">安装本地 zip</Button>
     </div>
 
     <div v-if="catalog && loaded" class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-faint">
