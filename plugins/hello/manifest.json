@@ -3,7 +3,7 @@
   "name": "Hello",
   "version": "0.2.0",
   "apiVersion": 1,
-  "minHost": "0.1.0",
+  "minHost": "0.2.0",
   "description": "BiliWorkshop 最小示例插件，用于验证隔离世界 API",
   "author": { "name": "BiliWorkshop", "homepage": "https://github.com/DouDouLi-YouTang" },
   "license": "MIT",

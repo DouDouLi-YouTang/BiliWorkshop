@@ -1,6 +1,6 @@
 [package]
 name = "biliworkshop-installer"
-version = "0.1.0"
+version = "0.2.0"
 description = "BiliWorkshop installer for the official Bilibili desktop client"
 authors = ["BiliWorkshop"]
 license = "MIT"
