@@ -14,7 +14,7 @@ name: Publish community plugin
 #    用 GITHUB_TOKEN 推送不会再次触发本 workflow（无循环）。
 # 该版本已在 npm 上时只做 3、4（重跑可补齐上次失败的 registry/快照更新）。
 #
-# 需要的仓库 secrets：REGISTRY_TOKEN、NPM_TOKEN（首版创建包与回退用；详见 docs/publishing.md §6.1）。
+# 需要的仓库 secrets：REGISTRY_TOKEN、NPM_TOKEN（首版创建包与回退用）。
 
 on:
   push:

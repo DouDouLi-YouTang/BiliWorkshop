@@ -82,7 +82,7 @@ npm run build -w @biliworkshop/installer       # 完整 Tauri 构建（先构建
 ## 文档
 
 - [docs/](docs/README.md)：[快速开始](docs/getting-started.md)、[插件开发](docs/plugin-development.md)、[权限说明](docs/permissions.md)、[打包与发布](docs/publishing.md)
-- [plugins/jump/README.md](plugins/jump/README.md)、[registry/README.md](registry/README.md)
+- [plugins/jump/README.md](plugins/jump/README.md)、[registry-starter/README.md](registry-starter/README.md)
 
 ## renderer.js 产物策略
 
