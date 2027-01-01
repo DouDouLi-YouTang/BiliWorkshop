@@ -5,9 +5,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readJson, writeJson } from './cli.mjs'
 
+// Text targets run against the checked-out file, which is CRLF on Windows runners.
 const TAURI_CONF_VERSION = /("version":\s*")([^"]+)(")/
-const CARGO_PACKAGE_VERSION = /(\[package\][\s\S]*?\nversion = ")([^"]+)(")/
-const CARGO_LOCK_INSTALLER_VERSION = /(name = "biliworkshop-installer"\nversion = ")([^"]+)(")/
+const CARGO_PACKAGE_VERSION = /(\[package\][\s\S]*?\r?\nversion = ")([^"]+)(")/
+const CARGO_LOCK_INSTALLER_VERSION = /(name = "biliworkshop-installer"\r?\nversion = ")([^"]+)(")/
 const MANIFEST_MIN_HOST = /("minHost":\s*")([^"]+)(")/
 
 // npm resolves a workspace dependency locally only when the requested version
@@ -98,7 +99,11 @@ function textVersionTarget(repoRoot, rel, pattern, { label = rel, required = tru
         if (required) throw new Error(`${rel} 中找不到版本字段`)
         return 'skip'
       }
-      const after = before.replace(pattern, `$1${version}$3`)
+      // Function replacer: `$1${version}$3` would concatenate into `$10.2.0$3`.
+      const after = before.replace(
+        pattern,
+        (_match, prefix, _current, suffix) => `${prefix}${version}${suffix}`
+      )
       if (after === before) return 'skip'
       fs.writeFileSync(file, after, 'utf8')
       return 'ok'
