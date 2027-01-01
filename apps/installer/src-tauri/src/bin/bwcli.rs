@@ -1,7 +1,9 @@
 use biliworkshop_installer_lib::core::discover::discover_clients;
 use biliworkshop_installer_lib::core::launch::launch_with_inspector;
 use biliworkshop_installer_lib::core::logger::{LogSink, Logger};
-use biliworkshop_installer_lib::core::patch::{get_status, patch_client, restore_client};
+use biliworkshop_installer_lib::core::patch::{
+    get_status, patch_client, refresh_runtime, restore_client,
+};
 use biliworkshop_installer_lib::core::types::LogEvent;
 use std::sync::Arc;
 
@@ -12,7 +14,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 
 fn usage() {
     println!(
-        "BiliWorkshop CLI（Tauri 安装器核心）\n\n用法：\n  bwcli status   --client <客户端目录或 exe> [--json]\n  bwcli patch    --client <客户端目录或 exe> [--json]\n  bwcli restore  --client <客户端目录或 exe> [--json]\n  bwcli launch-a --client <客户端目录或 exe> [--json]\n  bwcli auto-detect"
+        "BiliWorkshop CLI（Tauri 安装器核心）\n\n用法：\n  bwcli status          --client <客户端目录或 exe> [--json]\n  bwcli patch           --client <客户端目录或 exe> [--json]\n  bwcli restore         --client <客户端目录或 exe> [--json]\n  bwcli refresh-runtime --client <客户端目录或 exe> [--json]\n  bwcli launch-a        --client <客户端目录或 exe> [--json]\n  bwcli auto-detect"
     );
 }
 
@@ -56,6 +58,11 @@ fn main() {
                     if let Some(hash) = &status.patched_hash {
                         println!("补丁哈希: {hash}");
                     }
+                    println!(
+                        "运行时版本: {}（安装器内置 {}）",
+                        status.runtime_version.as_deref().unwrap_or("未知"),
+                        status.embedded_version
+                    );
                     println!("说明: {}", status.message);
                 }
             }
@@ -64,10 +71,11 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        "patch" | "restore" | "launch-a" => {
+        "patch" | "restore" | "refresh-runtime" | "launch-a" => {
             let result = match command {
                 "patch" => patch_client(&client, &logger),
                 "restore" => restore_client(&client, &logger),
+                "refresh-runtime" => refresh_runtime(&client, &logger),
                 _ => launch_with_inspector(&client, &logger),
             };
             if as_json {

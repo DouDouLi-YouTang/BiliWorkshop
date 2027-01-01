@@ -18,6 +18,8 @@ pub struct ClientState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_version: Option<String>,
     pub bootstrap_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_version: Option<String>,
     pub installed_at: String,
 }
 

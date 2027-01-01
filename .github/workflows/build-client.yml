@@ -34,17 +34,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check release versions are in sync
+        run: npm run check:versions
+
       - name: Build installer
         # prebuild 构建 host/preload（含 manager、ui-runtime），tauri build 触发
         # beforeBuildCommand 构建前端并打出 NSIS 安装包，postbuild 复制到
         # build/client/<版本>/BiliWorkshop_<版本>_x64-setup.exe。
         run: npm run build -w @biliworkshop/installer
 
+      - name: Verify tag matches root package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与根 package.json 版本 v${version} 不一致"
+            exit 1
+          fi
+
       - name: Resolve version and installer path
         id: meta
         shell: bash
         run: |
-          version="$(node -p "require('./apps/installer/src-tauri/tauri.conf.json').version")"
+          version="$(node -p "require('./package.json').version")"
           exe="build/client/${version}/BiliWorkshop_${version}_x64-setup.exe"
           if [ ! -f "$exe" ]; then
             echo "::error::installer not found at $exe"
@@ -53,6 +66,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "exe=$exe" >> "$GITHUB_OUTPUT"
+          echo "asset=$(basename "$exe")" >> "$GITHUB_OUTPUT"
           sha256sum "$exe" | awk '{print $1 "  " $2}' > "$exe.sha256"
 
       - name: Upload installer artifact
@@ -77,3 +91,49 @@ jobs:
           else
             gh release create "$tag" $assets --title "BiliWorkshop $tag" --generate-notes
           fi
+
+      - name: Checkout registry repository
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/checkout@v4
+        with:
+          repository: DouDouLi-YouTang/biliworkshop-registry
+          token: ${{ secrets.REGISTRY_TOKEN }}
+          path: registry
+          ref: main
+
+      - name: Write latest.json to registry repository
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          published_at="$(gh release view "$tag" --json publishedAt --jq .publishedAt)"
+          sha256="$(sha256sum "${{ steps.meta.outputs.exe }}" | awk '{print $1}')"
+          size="$(node -p "require('fs').statSync(process.argv[1]).size" "${{ steps.meta.outputs.exe }}")"
+          download_url="https://github.com/${{ github.repository }}/releases/download/${tag}/${{ steps.meta.outputs.asset }}"
+          node scripts/release-latest-json.mjs write \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "$tag" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --download-url "$download_url" \
+            --sha256 "$sha256" \
+            --size "$size" \
+            --published-at "$published_at" \
+            --out registry/latest.json
+
+      - name: Push latest.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: registry
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -z "$(git status --porcelain -- latest.json)" ]; then
+            echo "latest.json is current"
+            exit 0
+          fi
+          git add latest.json
+          git commit -m "latest: ${{ steps.meta.outputs.version }}"
+          git push origin HEAD:main

@@ -35,3 +35,25 @@ test('installer restore is only allowed for patched status', () => {
     assert.equal(gating.canRestoreStatus(status), false, `expected ${String(status)} to be rejected`)
   }
 })
+
+test('runtime refresh is offered only for patched clients with an outdated runtime record', () => {
+  const patched = (runtimeVersion, embeddedVersion = '0.1.0') => ({
+    status: 'patched',
+    runtimeVersion,
+    embeddedVersion
+  })
+  // Same recorded runtime as the installer's embedded runtime -> up to date.
+  assert.equal(gating.isRuntimeOutdated(patched('0.1.0')), false)
+  // Older recorded runtime or legacy state without runtimeVersion -> outdated.
+  assert.equal(gating.isRuntimeOutdated(patched('0.1.0-m1')), true)
+  assert.equal(gating.isRuntimeOutdated(patched(undefined)), true)
+  assert.equal(gating.isRuntimeOutdated(patched(null)), true)
+  // Not patched -> never offered.
+  assert.equal(gating.isRuntimeOutdated({ ...patched('0.1.0-m1'), status: 'needs-repair' }), false)
+  assert.equal(gating.isRuntimeOutdated({ ...patched('0.1.0-m1'), status: 'not-installed' }), false)
+  assert.equal(gating.isRuntimeOutdated({ ...patched('0.1.0-m1'), status: 'unknown' }), false)
+  // Missing embedded version -> cannot compare.
+  assert.equal(gating.isRuntimeOutdated({ status: 'patched', runtimeVersion: '0.1.0-m1' }), false)
+  assert.equal(gating.isRuntimeOutdated(null), false)
+  assert.equal(gating.isRuntimeOutdated(undefined), false)
+})

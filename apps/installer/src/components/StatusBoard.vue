@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { isRuntimeOutdated } from '../lib/gating'
 import type { ClientStatusResult } from '../types'
 
 const props = defineProps<{
@@ -21,7 +22,7 @@ const view = computed<{ headline: string; message: string; tone: string }>(() =>
     case 'running':
       return {
         headline: '客户端正在运行',
-        message: '请先完全退出哔哩哔哩客户端，再安装或恢复补丁。',
+        message: '请先完全退出哔哩哔哩客户端，再安装、恢复补丁或更新运行时。',
         tone: '#FF5B86'
       }
     case 'not-installed':
@@ -31,6 +32,14 @@ const view = computed<{ headline: string; message: string; tone: string }>(() =>
         tone: '#0A9BFF'
       }
     case 'patched':
+      if (isRuntimeOutdated(props.status)) {
+        const current = props.status?.runtimeVersion ? `v${props.status.runtimeVersion}` : '旧版本'
+        return {
+          headline: '运行时需要更新',
+          message: `补丁已安装，但运行时文件还是 ${current}（最新 v${props.status?.embeddedVersion}）。点击“更新运行时”即可刷新，无需重新安装补丁。`,
+          tone: '#0A9BFF'
+        }
+      }
       return {
         headline: '补丁已安装',
         message: '工坊运行时已就位，正常启动客户端即可加载插件。',

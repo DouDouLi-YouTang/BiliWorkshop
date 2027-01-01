@@ -28,7 +28,8 @@ import {
   PLAYER_BRIDGE_INSTALL_CODE
 } from './player-policy'
 
-const HOST_VERSION = '0.1.0'
+const HOST_VERSION: string =
+  typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
 const APP_NAME = 'BiliWorkshop'
 const WORLD_BASE = 1001
 const MANAGER_WORLD = 2000

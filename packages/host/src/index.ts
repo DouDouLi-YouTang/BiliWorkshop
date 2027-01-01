@@ -68,8 +68,17 @@ import {
   type StoreInstalledRecord,
   type StoreState
 } from './store-state'
+import {
+  buildUpdateResult,
+  fetchLatestWithFallback,
+  isUpdateCacheFresh,
+  parseUpdateCache,
+  type UpdateCacheFile,
+  type UpdateCheckResult
+} from './update-check'
 
-const HOST_VERSION = '0.1.0'
+const HOST_VERSION: string =
+  typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
 const APP_NAME = 'BiliWorkshop'
 const MAX_HTTP_BODY = 8 * 1024 * 1024
 const HTTP_BODY_TOO_LARGE_MESSAGE = '响应体超过 8 MB 限制'
@@ -151,6 +160,8 @@ const stateFile = path.join(dataDir, 'plugins-state.json')
 const cacheDir = path.join(dataDir, 'cache')
 const storeStateFile = path.join(cacheDir, 'store-state.json')
 const storeBackupsDir = path.join(cacheDir, 'backups')
+const updateCacheFile = path.join(cacheDir, 'update.json')
+const MAX_UPDATE_JSON_BYTES = 256 * 1024
 
 function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
@@ -1219,6 +1230,54 @@ async function refreshStoreCatalog(payload: any): Promise<Record<string, unknown
   }
 }
 
+function readUpdateCache(): UpdateCacheFile | undefined {
+  try {
+    if (!fs.existsSync(updateCacheFile)) return undefined
+    return parseUpdateCache(fs.readFileSync(updateCacheFile, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+function writeUpdateCache(value: UpdateCacheFile): void {
+  try {
+    ensureDir(cacheDir)
+    const temp = `${updateCacheFile}.tmp`
+    fs.writeFileSync(temp, JSON.stringify(value, null, 2), 'utf8')
+    fs.renameSync(temp, updateCacheFile)
+  } catch (error) {
+    appendHostLog(`写入更新缓存失败：${(error as Error)?.message ?? String(error)}`)
+  }
+}
+
+async function checkForUpdate(payload: any): Promise<UpdateCheckResult> {
+  const force = payload?.force === true
+  const customMirrors = normalizeCustomMirrors(payload?.customMirrors)
+  const cached = readUpdateCache()
+  if (!force && cached && isUpdateCacheFresh(cached, Date.now())) {
+    return buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, { cached: true })
+  }
+  try {
+    const candidates = registrySourceCandidates(customMirrors)
+    const fetchText = (url: string) =>
+      downloadText(storeRequestFactory, url, {
+        maxBytes: MAX_UPDATE_JSON_BYTES,
+        timeoutMs: STORE_INDEX_TIMEOUT_MS
+      })
+    const fetched = await fetchLatestWithFallback(candidates, fetchText)
+    const checkedAt = new Date().toISOString()
+    writeUpdateCache({ checkedAt, latest: fetched.latest })
+    return buildUpdateResult(HOST_VERSION, fetched.latest, checkedAt, { sourceKind: fetched.sourceKind })
+  } catch (error) {
+    const message = (error as Error)?.message ?? String(error)
+    appendHostLog(`检查更新失败：${message}`)
+    if (cached) {
+      return { ...buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, { cached: true }), error: message }
+    }
+    return { status: 'error', currentVersion: HOST_VERSION, checkedAt: null, latest: null, error: message }
+  }
+}
+
 async function openStoreReport(payload: any): Promise<string> {
   const plugin = {
     id: typeof payload?.id === 'string' ? payload.id : '',
@@ -1766,6 +1825,7 @@ function register(): void {
   })
 
   handle('biliworkshop:store:catalog', (_event, payload: unknown) => refreshStoreCatalog(payload))
+  handle('biliworkshop:update:check', (_event, payload: unknown) => checkForUpdate(payload))
   handle('biliworkshop:store:prepare-install', (_event, payload: unknown) => prepareStoreInstall(payload))
   handle('biliworkshop:store:commit-install', (_event, payload: unknown) => commitStoreInstall(payload))
   handle('biliworkshop:store:rollback', (_event, id: string) => rollbackStorePlugin(id))
@@ -1803,3 +1863,4 @@ export * from './store-index'
 export * from './store-npm'
 export * from './store-state'
 export * from './tar'
+export * from './update-check'

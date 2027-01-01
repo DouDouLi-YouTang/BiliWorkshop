@@ -718,7 +718,7 @@ const mockBridge: ManagerBridge = {
     return plugins.map((plugin) => ({ ...plugin }))
   },
   async versions() {
-    return { host: '0.1.0', client: '1.21.1', electron: '22.3.27' }
+    return { host: __BILIWORKSHOP_VERSION__, client: '1.21.1', electron: '22.3.27' }
   },
   async pluginLog(id) {
     await new Promise((resolve) => setTimeout(resolve, 120))
@@ -801,7 +801,7 @@ const mockBridge: ManagerBridge = {
     })
     return {
       fetchedAt: new Date().toISOString(),
-      hostVersion: '0.1.0',
+      hostVersion: __BILIWORKSHOP_VERSION__,
       supportedApiVersions: [1],
       customMirrors: [],
       sections: { registry: meta('GitHub 官方源（Pages）', 2), community: meta('GitHub 官方源（Pages）', 3) },
@@ -949,6 +949,36 @@ const mockBridge: ManagerBridge = {
   },
   async storeOpenExternal() {
     return true
+  },
+  async checkUpdate(request) {
+    await new Promise((resolve) => setTimeout(resolve, 180))
+    const checkedAt = new Date().toISOString()
+    if (params.get('update') === '1') {
+      return {
+        status: 'update-available',
+        currentVersion: __BILIWORKSHOP_VERSION__,
+        checkedAt,
+        latest: {
+          version: '0.2.0',
+          tag: 'v0.2.0',
+          publishedAt: '2027-01-01T08:00:00Z',
+          notes:
+            '## 更新内容\n\n- 新增：插件市场支持检查主程序更新\n- 新增：安装器支持只刷新运行时文件\n- 修复：若干已知问题\n\n完整变更请查看 GitHub Releases。',
+          downloadUrl:
+            'https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v0.2.0/BiliWorkshop-Setup-0.2.0.exe',
+          sha256: 'a'.repeat(64),
+          size: 85412345
+        },
+        cached: request?.force !== true
+      }
+    }
+    return {
+      status: 'up-to-date',
+      currentVersion: __BILIWORKSHOP_VERSION__,
+      checkedAt,
+      latest: null,
+      cached: request?.force !== true
+    }
   }
 }
 

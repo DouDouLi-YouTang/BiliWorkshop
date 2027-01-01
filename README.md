@@ -22,11 +22,12 @@
 
 ## 状态
 
-当前实现与版本（2026-12-29）：
+当前实现与版本（2027-01-01）：
 
-- 安装器（Tauri 2 + Rust + Vue 3 + Antdv Next）：B 模式 asar 补丁（默认，已验证）、备份/恢复与修复检测；A 模式（启动器 + `--inspect`）已实现但为**实验性**。
+- 安装器（Tauri 2 + Rust + Vue 3 + Antdv Next）：B 模式 asar 补丁（默认，已验证）、备份/恢复与修复检测；支持只刷新运行时文件（不改动 `app.asar`，状态记录 `runtime_version`，旧版本记录视为过期并提示“更新运行时”）；A 模式（启动器 + `--inspect`）已实现但为**实验性**。
 - 运行时：Host、Preload、隔离世界 `bili` API、生命周期（`bili.host.onDispose`、热注入与自动清理）、SDK、CLI、zip 安装/卸载、dev 热重载已完成；`biliBridgePc` 白名单桥接尚未实现。
 - 内嵌插件市场（Vue 3 + Antdv Next）：已安装 / 商店 / 设置 / 关于、详情抽屉、搜索筛选、确认弹窗与 Toast；已完成桌面浏览器与模拟面板验证，待真实客户端 Chromium 108 复验。
+- 检查更新：安装器、Host、Preload、管理器与根 `package.json` 共用同一发行版本号（`npm run set-version` 同步，`npm run check:versions` 校验）；Host 读取 registry 仓库的静态 `latest.json`（与商店索引同一回退链），24 小时节流并缓存到 `%APPDATA%\BiliWorkshop\cache\update.json`；管理器顶部提示条 + 更新弹窗（版本、日期、更新说明、前往下载、忽略此版本），关于页提供手动“检查更新”。
 - 空降助手 v0.4.1（`biliworkshop.jump`，GPL-3.0-only）：Vue 3 + Antdv Next 运行时注入（`permissions.antd: true`、`@biliworkshop/ui` 的 `createAntApp`），旧版宿主 UI 桥（`bili.ui.dialog/notify/toast`）保留为 legacy；社区/镜像数据、自动跳过/撤销/静音/倍速/高能时刻、提示卡片、原生进度条标记、提交/投票、白名单、UP 主片头与正则规则、WebDAV 备份、首页缩略图标签与搬运视频绑定；AI 字幕与本地弹幕兜底保留。功能基于上游移植/复刻，差异见 [plugins/jump/README.md](plugins/jump/README.md)。
 - 插件商店（M2 客户端链路已实现，索引签名留待后续）：`biliworkshop社区` / `未审核` 两个标签、搜索排序、置灰禁装、详情抽屉、权限逐条确认弹窗、可更新标记与回滚；索引按「GitHub 官方源 → 内置公共镜像 → 自定义镜像 → 内置快照」回退；npm tarball（npmmirror 优先）+ `sha256` 校验；`apiVersion` 兼容判断与 Host 内置本地黑名单；举报跳 GitHub issue。独立 registry 仓库模板见 [registry-starter/](registry-starter/README.md)，社区插件由主仓库 `.github/workflows/publish.yml` 自动发布 npm 并写入 `registry.json` 与内置兜底快照。
 - 未配置 lint/format 脚本；使用 TypeScript strict 类型检查、`node:test` 自动化测试与构建产物一致性校验。
@@ -58,6 +59,8 @@ npm run clean          # 清理各包 dist、插件 dist zip 与安装器前端 
 - `npm run build:plugins`：只构建 `plugins/hello` 与 `plugins/jump`（需先构建 CLI；`npm run build` 已包含该步骤）。
 - `npm run notices`：重新生成根 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；`npm run notices -- --check` 用于 CI 校验。
 - `npm run check:paths`：扫描源码/文档/构建产物中的个人绝对路径（CI 检查）。
+- `npm run check:versions`：校验安装器、Host、Preload、管理器与根 `package.json` 的发行版本号一致（CI 检查）。
+- `npm run set-version -- <版本>`：统一修改发行版本号（根 `package.json`、各包、`tauri.conf.json`、`Cargo.toml`/`Cargo.lock` 与插件 `manifest.json` 的 `minHost`）。
 
 插件开发与构建：见 [docs/plugin-development.md](docs/plugin-development.md)。快速命令：
 

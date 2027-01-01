@@ -1,8 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { App as AntApp } from 'antdv-next'
-import type { ManagerBridge, ManagerPlugin, ManagerTab, ManagerVersions } from './bridge'
+import { App as AntApp, Button } from 'antdv-next'
+import { CloseOutlined } from '@antdv-next/icons'
+import type {
+  ManagerBridge,
+  ManagerPlugin,
+  ManagerTab,
+  ManagerUpdateCheckResult,
+  ManagerVersions
+} from './bridge'
 import { diffInstalledPlugins, snapshotInstalledPlugins } from './lib/install-diff'
+import { readCustomMirrors } from './lib/store'
+import {
+  describeUpdateState,
+  readIgnoredUpdateVersion,
+  shouldPromptUpdate,
+  updateLatestOrNull,
+  writeIgnoredUpdateVersion
+} from './lib/update'
 import AboutView from './components/AboutView.vue'
 import InstalledView from './components/InstalledView.vue'
 import MarketHeader from './components/MarketHeader.vue'
@@ -10,6 +25,7 @@ import PluginDrawer from './components/PluginDrawer.vue'
 import PluginSettingsModal from './components/PluginSettingsModal.vue'
 import SettingsView from './components/SettingsView.vue'
 import StoreView from './components/StoreView.vue'
+import UpdateModal from './components/UpdateModal.vue'
 
 const props = defineProps<{ bridge: ManagerBridge }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
@@ -42,6 +58,22 @@ const logText = ref('')
 const logLoading = ref(false)
 const logError = ref('')
 const storeRef = ref<{ refresh(): void } | null>(null)
+const updateResult = ref<ManagerUpdateCheckResult | null>(null)
+const updateChecking = ref(false)
+const updateManualCheck = ref(false)
+const updateModalOpen = ref(false)
+const updateOpening = ref(false)
+const ignoredUpdateVersion = ref<string | null>(readIgnoredUpdateVersion())
+
+const appVersion = typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
+const currentVersion = computed(() => versions.value?.host || appVersion)
+const updateLatest = computed(() => updateLatestOrNull(updateResult.value))
+const updateBannerVisible = computed(() =>
+  shouldPromptUpdate(updateResult.value, ignoredUpdateVersion.value)
+)
+const aboutUpdateState = computed(() =>
+  describeUpdateState(updateResult.value, updateChecking.value, updateManualCheck.value)
+)
 
 function onStorePluginsChanged(list: ManagerPlugin[]): void {
   plugins.value = Array.isArray(list) ? list : plugins.value
@@ -78,6 +110,67 @@ async function loadVersions(): Promise<void> {
     // Version info is best-effort.
   } finally {
     loadingVersions.value = false
+  }
+}
+
+async function checkUpdate(force: boolean): Promise<void> {
+  if (updateChecking.value) return
+  if (typeof props.bridge.checkUpdate !== 'function') return
+  if (force) updateManualCheck.value = true
+  updateChecking.value = true
+  try {
+    const result = await props.bridge.checkUpdate({
+      force,
+      customMirrors: readCustomMirrors()
+    })
+    updateResult.value = result ?? null
+  } catch (cause) {
+    updateResult.value = {
+      status: 'error',
+      currentVersion: currentVersion.value,
+      checkedAt: null,
+      latest: null,
+      error: errMessage(cause)
+    }
+  } finally {
+    updateChecking.value = false
+  }
+}
+
+function openUpdateModal(): void {
+  if (!updateLatest.value) return
+  updateModalOpen.value = true
+}
+
+function closeUpdateModal(): void {
+  updateModalOpen.value = false
+}
+
+function ignoreUpdateVersion(version: string): void {
+  if (!version) return
+  ignoredUpdateVersion.value = version
+  writeIgnoredUpdateVersion(version)
+  updateModalOpen.value = false
+}
+
+function dismissUpdateBanner(): void {
+  const version = updateLatest.value?.version
+  if (version) ignoreUpdateVersion(version)
+}
+
+async function downloadUpdate(url: string): Promise<void> {
+  if (updateOpening.value) return
+  updateOpening.value = true
+  try {
+    if (props.bridge.storeOpenExternal) {
+      await props.bridge.storeOpenExternal(url)
+    } else if (!window.open(url, '_blank', 'noopener,noreferrer')) {
+      notify('error', '打开下载页面失败，请稍后重试')
+    }
+  } catch (cause) {
+    notify('error', `打开下载页面失败：${errMessage(cause)}`)
+  } finally {
+    updateOpening.value = false
   }
 }
 
@@ -268,6 +361,7 @@ function closeTransientUi(): void {
 onMounted(() => {
   void refresh(true)
   void loadVersions()
+  void checkUpdate(false)
   window.addEventListener('biliworkshop:manager-hidden', closeTransientUi)
 })
 
@@ -298,6 +392,29 @@ defineExpose({
       @close="closePanel"
     />
 
+    <div
+      v-if="updateBannerVisible && updateLatest"
+      class="bw-update-banner bw-rise"
+      role="status"
+    >
+      <span class="bw-update-banner-dot" aria-hidden="true"></span>
+      <span class="bw-update-banner-text">
+        发现新版本 <strong class="tabular-nums">v{{ updateLatest.version }}</strong>
+      </span>
+      <span class="flex-1"></span>
+      <Button type="primary" size="small" @click="openUpdateModal">查看更新</Button>
+      <Button
+        class="bw-icon-btn"
+        type="text"
+        size="small"
+        shape="circle"
+        aria-label="忽略此版本"
+        @click="dismissUpdateBanner"
+      >
+        <template #icon><CloseOutlined /></template>
+      </Button>
+    </div>
+
     <main class="bw-scroll relative min-h-0 flex-1 overflow-y-auto">
       <InstalledView
         v-if="tab === 'installed'"
@@ -327,7 +444,14 @@ defineExpose({
         @open-logs="openLogs"
         @copy="copyPath"
       />
-      <AboutView v-else :versions="versions" />
+      <AboutView
+        v-else
+        :versions="versions"
+        :update-state="aboutUpdateState"
+        :update-checking="updateChecking"
+        @check-update="checkUpdate(true)"
+        @view-update="openUpdateModal"
+      />
     </main>
 
     <PluginDrawer
@@ -346,6 +470,15 @@ defineExpose({
       :plugin="settingsPlugin"
       :open="settingsPlugin !== null"
       @close="closeSettings"
+    />
+    <UpdateModal
+      :open="updateModalOpen"
+      :latest="updateLatest"
+      :current-version="currentVersion"
+      :busy="updateOpening"
+      @close="closeUpdateModal"
+      @download="downloadUpdate"
+      @ignore="ignoreUpdateVersion"
     />
   </div>
 </template>

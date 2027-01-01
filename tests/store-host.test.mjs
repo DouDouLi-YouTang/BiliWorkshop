@@ -662,3 +662,114 @@ test('store external links are restricted to known hosts', async () => {
   assert.match(reportUrl, /issues\/new\?title=/)
   assert.match(reportUrl, /alice\.demo%401\.0\.0/)
 })
+
+function updateDoc(overrides = {}) {
+  const version = overrides.version ?? '0.2.0'
+  return {
+    schemaVersion: 1,
+    version,
+    tag: `v${version}`,
+    publishedAt: '2027-01-01T08:00:00.000Z',
+    notes: '## 更新内容\n\n- 修复若干问题',
+    downloadUrl: `https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v${version}/BiliWorkshop-Setup-${version}.exe`,
+    sha256: 'b'.repeat(64),
+    size: 12_345_678,
+    ...overrides
+  }
+}
+
+const OFFICIAL_LATEST_URL = /^https:\/\/[^/]+\.github\.io\/biliworkshop-registry\/latest\.json$/
+
+test('update check reports an error when every source fails and no cache exists', async () => {
+  const cacheFile = path.join(dataDir, 'cache', 'update.json')
+  fs.rmSync(cacheFile, { force: true })
+  setRoutes([])
+  const result = await invoke('biliworkshop:update:check', { force: true, customMirrors: [] })
+  assert.equal(result.status, 'error')
+  assert.equal(result.currentVersion, '0.0.0')
+  assert.equal(result.checkedAt, null)
+  assert.equal(result.latest, null)
+  assert.match(result.error, /无法获取 latest\.json/)
+  assert.equal(fs.existsSync(cacheFile), false)
+})
+
+test('update check fetches latest.json, caches it, and falls back to custom mirrors', async () => {
+  const cacheFile = path.join(dataDir, 'cache', 'update.json')
+  fs.rmSync(cacheFile, { force: true })
+  setRoutes([[OFFICIAL_LATEST_URL, jsonResponse(updateDoc())]])
+
+  const first = await invoke('biliworkshop:update:check', { force: false, customMirrors: [] })
+  assert.equal(first.status, 'update-available')
+  assert.equal(first.sourceKind, 'official-pages')
+  assert.equal(first.cached, undefined)
+  assert.equal(first.currentVersion, '0.0.0')
+  assert.equal(first.latest.version, '0.2.0')
+  assert.equal(first.latest.notes, '## 更新内容\n\n- 修复若干问题')
+  assert.ok(!Number.isNaN(Date.parse(first.checkedAt)))
+
+  const cachedDoc = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+  assert.equal(cachedDoc.checkedAt, first.checkedAt)
+  assert.equal(cachedDoc.latest.version, '0.2.0')
+
+  // Within 24h the automatic check returns the cache without touching the network.
+  const requestsBefore = electron.__requests.length
+  setRoutes([])
+  const throttled = await invoke('biliworkshop:update:check', { force: false, customMirrors: [] })
+  assert.equal(throttled.status, 'update-available')
+  assert.equal(throttled.cached, true)
+  assert.equal(throttled.checkedAt, first.checkedAt)
+  assert.equal(throttled.latest.version, '0.2.0')
+  assert.equal(electron.__requests.length, requestsBefore)
+
+  // force=true bypasses the cache, fetches again, and rewrites the cache.
+  setRoutes([[OFFICIAL_LATEST_URL, jsonResponse(updateDoc({ version: '0.3.0' }))]])
+  const forced = await invoke('biliworkshop:update:check', { force: true, customMirrors: [] })
+  assert.equal(forced.status, 'update-available')
+  assert.equal(forced.cached, undefined)
+  assert.equal(forced.latest.version, '0.3.0')
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile, 'utf8')).latest.version, '0.3.0')
+
+  // Official sources fail; the custom mirror serves latest.json.
+  setRoutes([
+    [OFFICIAL_LATEST_URL, { statusCode: 500, body: '' }],
+    [
+      'https://custom.example.test/reg/latest.json',
+      jsonResponse(updateDoc({ version: '0.4.0' }))
+    ]
+  ])
+  const fallback = await invoke('biliworkshop:update:check', {
+    force: true,
+    customMirrors: ['https://custom.example.test/reg']
+  })
+  assert.equal(fallback.status, 'update-available')
+  assert.equal(fallback.sourceKind, 'custom-mirror')
+  assert.equal(fallback.latest.version, '0.4.0')
+})
+
+test('update check falls back to a stale cache when the network fails', async () => {
+  const cacheFile = path.join(dataDir, 'cache', 'update.json')
+  fs.mkdirSync(path.dirname(cacheFile), { recursive: true })
+  const staleCheckedAt = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+  fs.writeFileSync(
+    cacheFile,
+    JSON.stringify({ checkedAt: staleCheckedAt, latest: updateDoc() }),
+    'utf8'
+  )
+  setRoutes([])
+  const result = await invoke('biliworkshop:update:check', { force: false, customMirrors: [] })
+  assert.equal(result.status, 'update-available')
+  assert.equal(result.cached, true)
+  assert.equal(result.checkedAt, staleCheckedAt)
+  assert.equal(result.latest.version, '0.2.0')
+  assert.match(result.error, /无法获取 latest\.json/)
+})
+
+test('update check reports up-to-date when latest.json is not newer', async () => {
+  const cacheFile = path.join(dataDir, 'cache', 'update.json')
+  fs.rmSync(cacheFile, { force: true })
+  setRoutes([[OFFICIAL_LATEST_URL, jsonResponse(updateDoc({ version: '0.0.0' }))]])
+  const result = await invoke('biliworkshop:update:check', { force: true, customMirrors: [] })
+  assert.equal(result.status, 'up-to-date')
+  assert.equal(result.currentVersion, '0.0.0')
+  assert.equal(result.latest.version, '0.0.0')
+})

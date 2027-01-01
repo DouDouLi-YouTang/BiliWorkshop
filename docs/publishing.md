@@ -1,6 +1,6 @@
 # 打包与发布
 
-本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，以及商店/索引链路的当前状态（M2 客户端链路已实现，社区插件由发布 workflow 自动发布 npm 并登记 `registry.json`；索引签名留待后续）。
+本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，商店/索引链路的当前状态（M2 客户端链路已实现，社区插件由发布 workflow 自动发布 npm 并登记 `registry.json`；索引签名留待后续），以及客户端发版与更新检查（统一版本号、`latest.json`、运行时刷新）。
 
 > **非官方声明**：本项目与哔哩哔哩无隶属关系；修改官方客户端可能违反其用户协议，风险自负。插件不得绕过付费内容、DRM、登录或授权校验，不得分发官方客户端文件。仓库根目录及除 `plugins/jump` 外的代码为 MIT；`plugins/jump` 为 GPL-3.0-only（见 [LICENSE](../LICENSE) 与 [plugins/jump/LICENSE](../plugins/jump/LICENSE)）。
 
@@ -92,7 +92,7 @@ npm run pack
 
 **M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。当前状态：
 
-- 独立 registry 仓库（`biliworkshop-registry`）由 [registry-starter/](../registry-starter/README.md) 模板初始化：`registry.json`（社区区，由主仓库发布 workflow 自动写入）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）；首次发布前 `registry.json` 为空数组，客户端会回退到内置兜底快照；
+- 独立 registry 仓库（`biliworkshop-registry`）由 [registry-starter/](../registry-starter/README.md) 模板初始化：`registry.json`（社区区，由主仓库发布 workflow 自动写入）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）+ `latest.json`（客户端更新清单，由主仓库发版 workflow 写入，见第 7 节）；首次发布前 `registry.json` 为空数组，客户端会回退到内置兜底快照；
 - Host：`apiVersion` 兼容判断（不支持的插件不加载、商店置灰禁装）、本地黑名单、商店 IPC（索引拉取、准备/提交安装、更新、回滚、举报/外部链接）；
 - 管理器“商店”Tab：统一列表 + `biliworkshop社区` / `未审核` 标签、搜索（name/description/npm 包名/keywords）、排序（社区置顶 → `updatedAt` 倒序）、置灰禁装及原因、可更新标记、详情抽屉、自定义镜像设置、权限逐条确认弹窗（未审核插件）；
 - 安装来源：npm tarball（npmmirror 优先，回退 registry.npmjs.org），`sha256` 校验，`id` 校验（`biliworkshop.*` 保留命名空间、冲突拒绝），安装后记录商店来源并保留最近 3 个旧版本备份用于回滚；
@@ -103,3 +103,55 @@ npm run pack
 
 - 索引签名（Ed25519）与远端黑名单（设计上不做）；
 - 安装目录为 `%APPDATA%\BiliWorkshop\plugins\<id>`（不保留多版本并行安装，回滚备份存于 `cache\backups\`）。
+
+## 7. 客户端发版与更新检查
+
+### 7.1 统一版本号
+
+安装器、Host、Preload、管理器与根 `package.json` 共用**同一个发行版本号**（不是插件版本号）：
+
+- 唯一来源：根 `package.json` 的 `version`；
+- 构建时注入：`packages/host/build.mjs`、`packages/preload/build.mjs` 与 `packages/manager/vite.config.ts` 通过 esbuild/Vite `define` 注入 `__BILIWORKSHOP_VERSION__`，关于页、管理器与 `versions` 接口读取该值；
+- 同步脚本：`npm run set-version -- <版本>` 同步根 `package.json`、各 workspace `package.json`、`package-lock.json`、`apps/installer/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 以及 `plugins/*/manifest.json` 的 `minHost`（插件自身版本如 `plugins/jump` 的 `0.4.1` 不受影响）；
+- 校验：`npm run check:versions`（CI 与本地）确认上述位置一致；安装器的 `BOOTSTRAP_VERSION` 直接取 `CARGO_PKG_VERSION`，随 `Cargo.toml` 同步。
+
+### 7.2 发版 workflow（`.github/workflows/build-client.yml`）
+
+推送 tag `vX.Y.Z` 后：
+
+1. 校验 tag 等于 `v` + 根 `package.json` 的 `version`，不一致直接失败；
+2. 构建安装器与 NSIS 安装包，创建 GitHub Release（Release 正文由 `--generate-notes` 生成）；
+3. 读取 Release 正文作为更新说明，计算安装包 `sha256` 与大小，用 `scripts/release-latest-json.mjs` 生成 `latest.json` 并写入 `biliworkshop-registry` 仓库（需要仓库 secret `REGISTRY_TOKEN`）：
+
+```json
+{
+  "schemaVersion": 1,
+  "version": "0.1.0",
+  "tag": "v0.1.0",
+  "publishedAt": "2027-01-01T08:00:00.000Z",
+  "notes": "GitHub Release 正文（最多 20000 字符）",
+  "downloadUrl": "https://github.com/<owner>/BiliWorkshop/releases/download/v0.1.0/BiliWorkshop-Setup-0.1.0.exe",
+  "sha256": "<64 位十六进制>",
+  "size": 12345678
+}
+```
+
+4. registry 仓库的 `update-community.yml` 会在 `latest.json` 更新时重新组装 GitHub Pages 站点，把 `latest.json` 一并复制到 `site/`。
+
+`latest.json` 只有当前最新一份，不保留历史列表。
+
+### 7.3 客户端检查更新
+
+- Host 提供 IPC `biliworkshop:update:check`（参数 `force`、`customMirrors`）：按商店索引同一回退链（GitHub Pages → raw → jsDelivr 等内置镜像 → 自定义镜像）拉取 `latest.json`，校验 `schemaVersion`/`version`/`tag`/`sha256`/`size`/`downloadUrl` 后与当前版本比较；
+- 自动检查（打开插件市场时）24 小时节流：缓存位于 `%APPDATA%\BiliWorkshop\cache\update.json`（`checkedAt` + `latest`），缓存新鲜时不再联网；手动检查 `force: true` 绕过缓存并回写；网络失败时自动检查静默，若存在旧缓存则返回旧缓存并附带错误信息；
+- 管理器：发现新版本时顶部显示提示条「发现新版本 vX.Y.Z · 查看更新」，点击打开更新弹窗（版本、发布日期、更新内容、前往下载、忽略此版本）；忽略的版本记录在管理器 `localStorage`，同一版本不再提示，直到出现更新的版本；
+- 关于页提供“检查更新”按钮（强制刷新），并显示“正在检查更新 / 发现新版本 / 当前已是最新版本 / 检查更新失败”等状态；
+- 下载按钮通过 Host 的 `storeOpenExternal` 打开 GitHub Releases 链接（`github.com` 已在外部链接白名单内），不自动下载或执行安装包。
+
+### 7.4 安装器运行时刷新
+
+升级安装器后无需重新打补丁即可更新运行时文件：
+
+- `state.json` 的客户端记录新增 `runtime_version` 字段（旧记录缺失该字段视为未知/过期）；`patch_client` 与 `refresh_runtime` 会写入当前 `BOOTSTRAP_VERSION`；
+- `status` 返回 `runtimeVersion` 与 `embeddedVersion`（安装器内置运行时版本）；当状态为 `patched` 且两者不一致时，安装器状态面板提示“运行时需要更新”并显示“更新运行时”按钮（客户端运行中时禁用）；
+- “更新运行时”只重写 `%APPDATA%\BiliWorkshop\host`、`preload` 下的运行时文件并更新 `state.json`，不改动 `app.asar`、不重新备份；若补丁状态与安装记录不一致则拒绝并提示重新安装补丁。

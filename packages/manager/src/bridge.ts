@@ -174,6 +174,25 @@ export interface ManagerStoreCommitRequest {
   confirmedPermissionKeys?: string[]
 }
 
+export interface ManagerUpdateLatest {
+  version: string
+  tag: string
+  publishedAt: string
+  notes: string
+  downloadUrl: string
+  sha256: string
+  size: number
+}
+
+export interface ManagerUpdateCheckResult {
+  status: 'update-available' | 'up-to-date' | 'error'
+  currentVersion: string
+  checkedAt: string | null
+  latest: ManagerUpdateLatest | null
+  error?: string
+  cached?: boolean
+}
+
 export interface ManagerStoreReportRequest {
   id: string
   name: string
@@ -204,6 +223,7 @@ export interface ManagerBridge {
   storeRollback?(id: string): Promise<ManagerPlugin[]>
   storeOpenReport?(request: ManagerStoreReportRequest): Promise<string>
   storeOpenExternal?(url: string): Promise<boolean>
+  checkUpdate?(options?: { force?: boolean; customMirrors?: string[] }): Promise<ManagerUpdateCheckResult>
 }
 
 export interface ManagerController {

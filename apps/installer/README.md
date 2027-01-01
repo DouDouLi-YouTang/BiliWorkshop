@@ -17,7 +17,7 @@ BiliWorkshop 的安装器（`@biliworkshop/installer`，MIT 许可）：定位�
 ```powershell
 npm install
 npm run dev -w @biliworkshop/installer        # predev 先构建 host/preload，再启动 Tauri dev（Vite + Tauri）
-npm run dev:web -w @biliworkshop/installer    # 仅浏览器预览界面（mock 数据，支持 ?demo=patched|running|repair）
+npm run dev:web -w @biliworkshop/installer    # 仅浏览器预览界面（mock 数据，支持 ?demo=patched|running|repair|outdated）
 npm run typecheck -w @biliworkshop/installer  # vue-tsc --noEmit
 npm run build:web -w @biliworkshop/installer  # 仅构建前端（Vite -> apps/installer/dist）
 npm run build:app -w @biliworkshop/installer  # 构建 release exe（不生成安装包）
@@ -68,10 +68,11 @@ cargo build --release --bin bwcli
 
 ```powershell
 cd apps/installer/src-tauri
-.\target\release\bwcli.exe status   --client "<客户端副本目录>"
-.\target\release\bwcli.exe patch    --client "<客户端副本目录>"
-.\target\release\bwcli.exe restore  --client "<客户端副本目录>"
-.\target\release\bwcli.exe launch-a --client "<客户端副本目录>"
+.\target\release\bwcli.exe status          --client "<客户端副本目录>"
+.\target\release\bwcli.exe patch           --client "<客户端副本目录>"
+.\target\release\bwcli.exe restore         --client "<客户端副本目录>"
+.\target\release\bwcli.exe refresh-runtime --client "<客户端副本目录>"
+.\target\release\bwcli.exe launch-a        --client "<客户端副本目录>"
 .\target\release\bwcli.exe auto-detect
 ```
 
@@ -90,7 +91,8 @@ cd apps/installer/src-tauri
 - 定位客户端：安装器 UI 扫描开始菜单/桌面快捷方式（PowerShell 解析 `.lnk`）与常见安装目录；CLI 直接使用 `--client`。
 - 备份：原始 `app.asar` 复制到 `%APPDATA%\BiliWorkshop\backup\app.asar.<hash>.bak`，并做 SHA-256 校验。
 - 补丁：直接重写 asar（流式复制未改动文件，只替换根 `index.js`，在顶部插入 bootstrap 加载器），保留 `.appkey`、全部文件与 integrity 元数据；遇到 unpacked/符号链接节点时回退到解包重打包路径。
-- 状态：`%APPDATA%\BiliWorkshop\state.json` 记录原始/补丁哈希、备份路径、版本和安装时间。
+- 状态：`%APPDATA%\BiliWorkshop\state.json` 记录原始/补丁哈希、备份路径、版本、运行时版本（`runtime_version`）和安装时间。`status` 返回 `runtimeVersion` 与安装器内置 `embeddedVersion`（`BOOTSTRAP_VERSION`，随 `Cargo.toml` 版本同步）。
+- 运行时刷新：状态为 `patched` 且 `runtimeVersion` 与 `embeddedVersion` 不一致（旧记录缺字段视为过期）时，状态面板提示“运行时需要更新”并显示“更新运行时”按钮；只重写 `host|preload` 运行时文件并更新 `state.json`，不改动 `app.asar`、不重新备份，补丁记录不匹配或客户端运行中时拒绝。安装器版本号与 Host/Preload/管理器统一由根 `package.json` 经 `npm run set-version` 同步。
 - 恢复：仅当当前 `app.asar` 哈希与补丁哈希一致时才恢复；如果客户端已被完整更新，会拒绝降级并提示重新安装。
 - 进程检测：Win32 ToolHelp API 按 exe 完整路径匹配运行中的客户端；文件版本通过 Win32 版本 API 读取。客户端运行中拒绝安装/恢复。
 - 日志：`%APPDATA%\BiliWorkshop\logs\installer.log`；安装器界面通过 Tauri 事件 `installer:log` 实时显示。客户端启动后的 bootstrap/preload 日志在 `host.log` / `preload.log`。
@@ -121,7 +123,7 @@ hello 开发插件的准备方式见 [plugins/hello/README.md](../../plugins/hel
 
 - 安装包代码签名（当前未签名，SmartScreen 可能提示）。
 - A 模式重新真机验证。
-- 自动更新/自检。
+- 安装器自身的自动更新/自检（主程序更新提醒已在客户端内实现：Host 检查 registry 仓库 `latest.json`，见 [docs/publishing.md](../../docs/publishing.md) 第 7 节；安装器已支持“更新运行时”）。
 
 ## 许可
 

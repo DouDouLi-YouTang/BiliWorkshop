@@ -226,7 +226,12 @@ export function installEmbeddedManager(options: EmbeddedManagerOptions): void {
     storeOpenReport: (request) =>
       ipcRenderer.invoke('biliworkshop:store:open-report', request),
     storeOpenExternal: (url) =>
-      ipcRenderer.invoke('biliworkshop:store:open-external', { url })
+      ipcRenderer.invoke('biliworkshop:store:open-external', { url }),
+    checkUpdate: (request) =>
+      ipcRenderer.invoke('biliworkshop:update:check', {
+        force: request?.force === true,
+        customMirrors: Array.isArray(request?.customMirrors) ? request.customMirrors : []
+      })
   }
 
   ;(window as unknown as { __biliworkshopToggleManager?: () => void }).__biliworkshopToggleManager =

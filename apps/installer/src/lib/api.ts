@@ -12,6 +12,8 @@ export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in
 
 const MOCK_HASH = 'a18e6c58f9283017782acc59dde4e49422232d13865c2d556e9e00a41778c52d'
 const MOCK_HASH_ORIGINAL = '7f34fe2c3a4f39a2a9b0b0b69f6f0d0f2f1e2d3c4b5a69788796a5b4c3d2e1f0'
+const MOCK_EMBEDDED_VERSION = '0.1.0'
+const MOCK_RUNTIME_OLD = '0.1.0-m1'
 
 function mockDemoState(): string {
   if (typeof window === 'undefined') return ''
@@ -29,8 +31,9 @@ function createMockApi(): InstallerApi {
     effectiveVersion: '1.21.1',
     exeVersion: '1.19.0.5062'
   }
-  let installed = demo === 'patched' || demo === 'running'
+  let installed = demo === 'patched' || demo === 'running' || demo === 'outdated'
   let needsRepair = demo === 'repair'
+  let runtimeFresh = demo !== 'outdated'
 
   const emit = (level: LogEvent['level'], message: string): void => {
     const event: LogEvent = { level, message, time: new Date().toISOString() }
@@ -47,6 +50,8 @@ function createMockApi(): InstallerApi {
         originalHash: MOCK_HASH,
         patchedHash: MOCK_HASH_ORIGINAL,
         backupPath: 'C:\\Users\\demo\\AppData\\Roaming\\BiliWorkshop\\backup\\app.asar.a18e6c58f928.bak',
+        runtimeVersion: MOCK_RUNTIME_OLD,
+        embeddedVersion: MOCK_EMBEDDED_VERSION,
         message: '客户端 app.asar 已更新，需要重新安装补丁'
       }
     }
@@ -60,6 +65,8 @@ function createMockApi(): InstallerApi {
         patchedHash: MOCK_HASH_ORIGINAL,
         backupPath: 'C:\\Users\\demo\\AppData\\Roaming\\BiliWorkshop\\backup\\app.asar.a18e6c58f928.bak',
         installedAt: new Date(Date.now() - 1000 * 60 * 26).toISOString(),
+        runtimeVersion: runtimeFresh ? MOCK_EMBEDDED_VERSION : MOCK_RUNTIME_OLD,
+        embeddedVersion: MOCK_EMBEDDED_VERSION,
         message: running ? '补丁已安装；客户端正在运行，请先退出' : '补丁已安装'
       }
     }
@@ -68,6 +75,7 @@ function createMockApi(): InstallerApi {
       status: 'not-installed',
       running,
       currentHash: MOCK_HASH,
+      embeddedVersion: MOCK_EMBEDDED_VERSION,
       message: running ? '未安装补丁；客户端正在运行，请先退出' : '未安装补丁'
     }
   }
@@ -89,7 +97,7 @@ function createMockApi(): InstallerApi {
       if (!clientPath.trim()) throw new Error('请先选择客户端路径')
       emit('info', `目标客户端：${info.clientDir}`)
       emit('info', '安装基座版本：1.19.0；有效版本：1.21.1')
-      emit('info', 'runtime files written (bootstrap 0.1.0-m1, host/preload embedded)')
+      emit('info', 'runtime files written (host/preload/ui-runtime embedded)')
       emit('info', '备份原始 app.asar…')
       await delay(420)
       emit('info', '解包 app.asar…')
@@ -101,6 +109,7 @@ function createMockApi(): InstallerApi {
       emit('info', '补丁安装成功')
       installed = true
       needsRepair = false
+      runtimeFresh = true
       return { ok: true, status: buildStatus(false), message: '补丁安装成功，正常启动客户端即可加载插件' }
     },
     async restore(clientPath) {
@@ -113,6 +122,20 @@ function createMockApi(): InstallerApi {
       installed = false
       needsRepair = false
       return { ok: true, status: buildStatus(false), message: '已恢复原始 app.asar' }
+    },
+    async refreshRuntime(clientPath) {
+      if (!clientPath.trim()) throw new Error('请先选择客户端路径')
+      emit('info', `目标客户端：${info.clientDir}`)
+      emit('info', `更新运行时文件到 v${MOCK_EMBEDDED_VERSION}…`)
+      await delay(360)
+      runtimeFresh = true
+      emit('info', `runtime files written (bootstrap ${MOCK_EMBEDDED_VERSION}, host/preload/ui-runtime embedded)`)
+      emit('info', `运行时已更新到 v${MOCK_EMBEDDED_VERSION}`)
+      return {
+        ok: true,
+        status: buildStatus(false),
+        message: `运行时已更新到 v${MOCK_EMBEDDED_VERSION}`
+      }
     },
     async launchA(clientPath) {
       if (!clientPath.trim()) throw new Error('请先选择客户端路径')
@@ -157,6 +180,7 @@ export const api: InstallerApi = isTauri
       status: (clientPath) => invoke<ClientStatusResult>('status', { clientPath }),
       patch: (clientPath) => invoke<ClientActionResult>('patch', { clientPath }),
       restore: (clientPath) => invoke<ClientActionResult>('restore', { clientPath }),
+      refreshRuntime: (clientPath) => invoke<ClientActionResult>('refresh_runtime', { clientPath }),
       launchA: (clientPath) => invoke<ClientActionResult>('launch_a', { clientPath }),
       openDataDir: () => invoke<void>('open_data_dir'),
       openLogs: () => invoke<void>('open_logs'),

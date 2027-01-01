@@ -3,7 +3,9 @@ pub mod core;
 use crate::core::discover::discover_clients;
 use crate::core::launch::launch_with_inspector;
 use crate::core::logger::{LogSink, Logger};
-use crate::core::patch::{get_status, patch_client, restore_client};
+use crate::core::patch::{
+    get_status, patch_client, refresh_runtime as refresh_runtime_core, restore_client,
+};
 use crate::core::paths::{app_data_dir, ensure_runtime_dirs, logs_dir};
 use crate::core::types::{ClientActionResult, ClientInfo, ClientStatusResult, LogEvent};
 use std::process::Command;
@@ -71,6 +73,19 @@ async fn restore(app: AppHandle, client_path: String) -> ClientActionResult {
 }
 
 #[tauri::command]
+async fn refresh_runtime(app: AppHandle, client_path: String) -> ClientActionResult {
+    let logger = logger_for(&app);
+    match tauri::async_runtime::spawn_blocking(move || refresh_runtime_core(&client_path, &logger)).await {
+        Ok(result) => result,
+        Err(error) => ClientActionResult {
+            ok: false,
+            status: None,
+            message: format!("任务执行失败：{error}"),
+        },
+    }
+}
+
+#[tauri::command]
 async fn launch_a(app: AppHandle, client_path: String) -> ClientActionResult {
     let logger = logger_for(&app);
     match tauri::async_runtime::spawn_blocking(move || launch_with_inspector(&client_path, &logger)).await {
@@ -112,6 +127,7 @@ pub fn run() {
             status,
             patch,
             restore,
+            refresh_runtime,
             launch_a,
             open_data_dir,
             open_logs

@@ -2,7 +2,9 @@ use crate::core::logger::Logger;
 use crate::core::paths::{ensure_runtime_dirs, host_dir, preload_dir};
 use std::fs;
 
-pub const BOOTSTRAP_VERSION: &str = "0.1.0-m1";
+// Unified release version: Cargo.toml version is kept in sync with the root
+// package.json by scripts/set-version.mjs (checked by scripts/check-versions.mjs).
+pub const BOOTSTRAP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BOOTSTRAP_MARKER: &str = "BILWORKSHOP_BOOTSTRAP";
 
 const HOST_BUNDLE: &str =

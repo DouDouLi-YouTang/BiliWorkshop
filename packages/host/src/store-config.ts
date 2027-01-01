@@ -36,7 +36,7 @@ export const REPORT_ISSUE_BASE_URL = `https://github.com/${REGISTRY_REPO_OWNER}/
 
 export const MAX_CUSTOM_MIRRORS = 8
 
-export type IndexFileName = 'registry.json' | 'community.json'
+export type IndexFileName = 'registry.json' | 'community.json' | 'latest.json'
 
 export type RegistrySourceKind =
   | 'official-pages'

@@ -7,18 +7,19 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
+  ReloadOutlined,
   SearchOutlined
 } from '@antdv-next/icons'
 import AppTitleBar from './components/AppTitleBar.vue'
 import LogConsole from './components/LogConsole.vue'
 import StatusBoard from './components/StatusBoard.vue'
 import { api } from './lib/api'
-import { canRestoreStatus } from './lib/gating'
+import { canRestoreStatus, isRuntimeOutdated } from './lib/gating'
 import { installerTheme } from './theme'
 import type { ClientActionResult, ClientInfo, ClientStatusResult, LogEvent } from './types'
 
 type ConfirmKind = 'patch' | 'restore'
-type BusyAction = 'patch' | 'restore' | 'launch' | null
+type BusyAction = 'patch' | 'restore' | 'runtime' | 'launch' | null
 
 const clientPath = ref('')
 const info = ref<ClientInfo | null>(null)
@@ -68,9 +69,21 @@ const canLaunchA = computed(
     !status.value?.running &&
     status.value?.status !== 'patched'
 )
+const runtimeOutdated = computed(() => isRuntimeOutdated(status.value))
+const canRefreshRuntime = computed(
+  () =>
+    Boolean(status.value) &&
+    !busy.value &&
+    !status.value?.running &&
+    runtimeOutdated.value
+)
 const patchHint = computed(() => {
   if (status.value?.running) return '请先完全退出客户端'
   if (status.value?.status === 'patched') return '补丁已安装，无需重复操作'
+  return undefined
+})
+const runtimeHint = computed(() => {
+  if (status.value?.running) return '请先完全退出客户端'
   return undefined
 })
 
@@ -208,6 +221,20 @@ async function confirmAction(): Promise<void> {
   } finally {
     busyAction.value = null
     confirm.value = null
+  }
+}
+
+async function refreshRuntime(): Promise<void> {
+  if (!canRefreshRuntime.value) return
+  error.value = ''
+  busyAction.value = 'runtime'
+  try {
+    const result = await api.refreshRuntime(clientPath.value)
+    await applyResult(result)
+  } catch (e) {
+    error.value = `更新运行时失败：${errMessage(e)}`
+  } finally {
+    busyAction.value = null
   }
 }
 
@@ -349,6 +376,18 @@ onBeforeUnmount(() => {
                   @click="restore"
                 >
                   恢复原版
+                </Button>
+                <Button
+                  v-if="runtimeOutdated"
+                  size="large"
+                  class="shrink-0"
+                  :loading="busyAction === 'runtime'"
+                  :disabled="!canRefreshRuntime"
+                  :title="runtimeHint"
+                  @click="refreshRuntime"
+                >
+                  <template #icon><ReloadOutlined /></template>
+                  {{ busyAction === 'runtime' ? '正在更新运行时…' : '更新运行时' }}
                 </Button>
               </div>
 

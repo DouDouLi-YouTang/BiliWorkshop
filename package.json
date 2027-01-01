@@ -1,7 +1,7 @@
 {
   "name": "biliworkshop",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Unofficial plugin platform for the Bilibili Windows desktop client",
   "license": "MIT",
   "workspaces": [
@@ -20,6 +20,8 @@
     "check:renderer": "node scripts/check-renderer.mjs",
     "check:paths": "node scripts/check-personal-paths.mjs",
     "notices": "node scripts/generate-notices.mjs",
-    "clean": "node scripts/clean.mjs"
+    "clean": "node scripts/clean.mjs",
+    "check:versions": "node scripts/check-versions.mjs",
+    "set-version": "node scripts/set-version.mjs"
   }
 }

@@ -39,6 +39,9 @@ pub struct ClientStatusResult {
     pub backup_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_version: Option<String>,
+    pub embedded_version: String,
     pub message: String,
 }
 

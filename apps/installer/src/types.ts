@@ -23,6 +23,8 @@ export interface ClientStatusResult {
   patchedHash?: string
   backupPath?: string
   installedAt?: string
+  runtimeVersion?: string
+  embeddedVersion: string
   message: string
 }
 
@@ -46,6 +48,7 @@ export interface InstallerApi {
   status(clientPath: string): Promise<ClientStatusResult>
   patch(clientPath: string): Promise<ClientActionResult>
   restore(clientPath: string): Promise<ClientActionResult>
+  refreshRuntime(clientPath: string): Promise<ClientActionResult>
   launchA(clientPath: string): Promise<ClientActionResult>
   openDataDir(): Promise<void>
   openLogs(): Promise<void>

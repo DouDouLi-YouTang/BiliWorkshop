@@ -1,12 +1,24 @@
+import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
+const appVersion = JSON.parse(
+  fs.readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')
+).version
+
+const shared = {
+  plugins: [vue(), tailwindcss()],
+  define: {
+    __BILIWORKSHOP_VERSION__: JSON.stringify(appVersion)
+  }
+}
+
 export default defineConfig(({ command }) => {
   if (command === 'serve') {
     return {
-      plugins: [vue(), tailwindcss()],
+      ...shared,
       clearScreen: false,
       server: {
         port: 1430,
@@ -16,7 +28,7 @@ export default defineConfig(({ command }) => {
     }
   }
   return {
-    plugins: [vue(), tailwindcss()],
+    ...shared,
     build: {
       outDir: 'dist',
       emptyOutDir: true,

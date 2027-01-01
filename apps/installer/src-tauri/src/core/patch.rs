@@ -86,6 +86,8 @@ pub fn get_status(input: &str, _logger: &Logger) -> Result<ClientStatusResult, S
         patched_hash: entry.as_ref().map(|value| value.patched_hash.clone()),
         backup_path: entry.as_ref().map(|value| value.backup_path.clone()),
         installed_at: entry.as_ref().map(|value| value.installed_at.clone()),
+        runtime_version: entry.as_ref().and_then(|value| value.runtime_version.clone()),
+        embedded_version: BOOTSTRAP_VERSION.to_string(),
         message,
     })
 }
@@ -212,8 +214,19 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
     let entry = get_client_state(&client.client_dir);
 
     if patched {
-        if let Some(entry) = &entry {
-            if entry.patched_hash == current_hash {
+        if let Some(existing) = &entry {
+            if existing.patched_hash == current_hash {
+                // Runtime files were refreshed above, so record the current runtime version.
+                if existing.runtime_version.as_deref() != Some(BOOTSTRAP_VERSION)
+                    || existing.bootstrap_version != BOOTSTRAP_VERSION
+                {
+                    let mut updated = existing.clone();
+                    updated.bootstrap_version = BOOTSTRAP_VERSION.to_string();
+                    updated.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
+                    if let Err(error) = set_client_state(updated) {
+                        logger.warn(format!("更新安装记录失败：{error}"));
+                    }
+                }
                 logger.info("补丁已经安装，无需重复操作");
                 return ClientActionResult {
                     ok: true,
@@ -298,6 +311,7 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
             base_version: client.base_version.clone(),
             effective_version: client.effective_version.clone(),
             bootstrap_version: BOOTSTRAP_VERSION.to_string(),
+            runtime_version: Some(BOOTSTRAP_VERSION.to_string()),
             installed_at: now_iso(),
         };
         set_client_state(state)?;
@@ -452,5 +466,89 @@ pub fn restore_client(input: &str, logger: &Logger) -> ClientActionResult {
                 message: format!("恢复失败：{error}"),
             }
         }
+    }
+}
+
+/// Refreshes the embedded runtime files (host/preload/bootstrap/ui-runtime) without
+/// touching the patched app.asar. Only allowed while the patch record matches the
+/// current app.asar and the client is not running.
+pub fn refresh_runtime(input: &str, logger: &Logger) -> ClientActionResult {
+    let client: ClientInfo = match resolve_client(input) {
+        Ok(client) => client,
+        Err(error) => {
+            return ClientActionResult {
+                ok: false,
+                status: None,
+                message: error,
+            }
+        }
+    };
+
+    logger.info(format!("目标客户端：{}", client.client_dir));
+    if is_exe_running(&client.exe_path) {
+        return ClientActionResult {
+            ok: false,
+            status: safe_status(&client.client_dir, logger),
+            message: "客户端正在运行，请先完全退出后再更新运行时".to_string(),
+        };
+    }
+
+    let mut entry = match get_client_state(&client.client_dir) {
+        Some(entry) => entry,
+        None => {
+            return ClientActionResult {
+                ok: false,
+                status: safe_status(&client.client_dir, logger),
+                message: "未找到安装记录，请先安装补丁".to_string(),
+            }
+        }
+    };
+
+    let asar_path = PathBuf::from(&client.asar_path);
+    let current_hash = match sha256_file(&asar_path) {
+        Ok(hash) => hash,
+        Err(error) => {
+            return ClientActionResult {
+                ok: false,
+                status: safe_status(&client.client_dir, logger),
+                message: format!("读取 app.asar 失败：{error}"),
+            }
+        }
+    };
+    if !is_patched(&asar_path) || entry.patched_hash != current_hash {
+        return ClientActionResult {
+            ok: false,
+            status: safe_status(&client.client_dir, logger),
+            message: "补丁状态与安装记录不一致，请重新安装补丁".to_string(),
+        };
+    }
+
+    logger.info(format!("更新运行时文件到 v{BOOTSTRAP_VERSION}…"));
+    if let Err(error) = ensure_runtime_dirs().and_then(|_| write_runtime_files(logger)) {
+        logger.error(format!("写入运行时文件失败：{error}"));
+        return ClientActionResult {
+            ok: false,
+            status: safe_status(&client.client_dir, logger),
+            message: format!("写入运行时文件失败：{error}"),
+        };
+    }
+
+    entry.bootstrap_version = BOOTSTRAP_VERSION.to_string();
+    entry.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
+    if let Err(error) = set_client_state(entry) {
+        logger.error(format!("写入安装记录失败：{error}"));
+        return ClientActionResult {
+            ok: false,
+            status: safe_status(&client.client_dir, logger),
+            message: format!("写入安装记录失败：{error}"),
+        };
+    }
+
+    let message = format!("运行时已更新到 v{BOOTSTRAP_VERSION}");
+    logger.info(&message);
+    ClientActionResult {
+        ok: true,
+        status: safe_status(&client.client_dir, logger),
+        message,
     }
 }

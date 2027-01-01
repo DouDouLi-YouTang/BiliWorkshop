@@ -1,8 +1,35 @@
 <script setup lang="ts">
-import { Card, Descriptions, DescriptionsItem } from 'antdv-next'
+import { computed } from 'vue'
+import { Button, Card, Descriptions, DescriptionsItem } from 'antdv-next'
+import { CloudDownloadOutlined, ReloadOutlined } from '@antdv-next/icons'
 import type { ManagerVersions } from '../bridge'
+import type { AboutUpdateState } from '../lib/update'
 
-defineProps<{ versions: ManagerVersions | null }>()
+const props = defineProps<{
+  versions: ManagerVersions | null
+  updateState: AboutUpdateState | null
+  updateChecking: boolean
+}>()
+
+const emit = defineEmits<{
+  (event: 'check-update'): void
+  (event: 'view-update'): void
+}>()
+
+const appVersion = typeof __BILIWORKSHOP_VERSION__ === 'string' ? __BILIWORKSHOP_VERSION__ : '0.0.0'
+const currentVersion = computed(() => props.versions?.host || appVersion)
+const stateClass = computed(() => {
+  switch (props.updateState?.tone) {
+    case 'success':
+      return 'font-semibold text-success'
+    case 'warning':
+      return 'font-semibold text-warning'
+    case 'error':
+      return 'font-semibold text-danger'
+    default:
+      return 'text-muted'
+  }
+})
 </script>
 
 <template>
@@ -38,7 +65,7 @@ defineProps<{ versions: ManagerVersions | null }>()
           <p class="mt-1 text-[14px] text-white/85">BiliWorkshop 插件市场</p>
         </div>
         <div class="ml-auto text-right text-[13px] leading-relaxed text-white/85">
-          <div class="tabular-nums">Manager 0.1.0</div>
+          <div class="tabular-nums">Manager {{ appVersion }}</div>
           <div v-if="versions?.host" class="tabular-nums">Host {{ versions.host }}</div>
         </div>
       </div>
@@ -67,10 +94,41 @@ defineProps<{ versions: ManagerVersions | null }>()
           <DescriptionsItem label="许可证">MIT</DescriptionsItem>
           <DescriptionsItem label="界面技术">Vue 3 · Antdv Next · Tailwind CSS</DescriptionsItem>
           <DescriptionsItem label="当前版本">
-            <span class="tabular-nums">0.1.0</span>
+            <span class="tabular-nums">{{ currentVersion }}</span>
           </DescriptionsItem>
         </Descriptions>
       </Card>
     </div>
+
+    <Card class="mt-4" title="版本更新">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-0 flex-1">
+          <p class="text-[14px] leading-relaxed text-muted">
+            当前版本 <span class="font-semibold tabular-nums text-ink">v{{ currentVersion }}</span>
+            <template v-if="updateState">
+              ·
+              <span :class="stateClass" role="status">{{ updateState.text }}</span>
+            </template>
+          </p>
+          <p class="mt-1 text-[12px] leading-relaxed text-faint">
+            打开插件市场时每天自动检查一次 GitHub Releases 上的新版本，也可以手动检查。
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+          <Button
+            v-if="updateState?.canView"
+            type="primary"
+            @click="emit('view-update')"
+          >
+            <template #icon><CloudDownloadOutlined /></template>
+            查看更新
+          </Button>
+          <Button :loading="updateChecking" @click="emit('check-update')">
+            <template #icon><ReloadOutlined /></template>
+            检查更新
+          </Button>
+        </div>
+      </div>
+    </Card>
   </div>
 </template>
