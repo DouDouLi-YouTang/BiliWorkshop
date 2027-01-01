@@ -10,13 +10,19 @@ const CARGO_PACKAGE_VERSION = /(\[package\][\s\S]*?\nversion = ")([^"]+)(")/
 const CARGO_LOCK_INSTALLER_VERSION = /(name = "biliworkshop-installer"\nversion = ")([^"]+)(")/
 const MANIFEST_MIN_HOST = /("minHost":\s*")([^"]+)(")/
 
+// npm resolves a workspace dependency locally only when the requested version
+// satisfies the workspace package version; otherwise it falls back to the public
+// registry, where these private packages do not exist (npm ci -> E404). Internal
+// pins therefore have to move together with the release version.
+const INTERNAL_DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
+
 export function relPath(repoRoot, file) {
   return path.relative(repoRoot, file).split(path.sep).join('/')
 }
 
-function listWorkspaceDirs(repoRoot) {
+function listWorkspaceDirs(repoRoot, groups) {
   const dirs = []
-  for (const group of ['packages', 'apps']) {
+  for (const group of groups) {
     const dir = path.join(repoRoot, group)
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
@@ -27,17 +33,51 @@ function listWorkspaceDirs(repoRoot) {
   return dirs
 }
 
-function jsonVersionTarget(repoRoot, rel, readVersion, mutate) {
+function rewriteInternalDeps(deps, internalNames, version) {
+  let changed = false
+  for (const name of Object.keys(deps)) {
+    if (!internalNames.has(name) || deps[name] === version) continue
+    deps[name] = version
+    changed = true
+  }
+  return changed
+}
+
+function internalDepEntries(rel, owner, internalNames) {
+  const list = []
+  for (const field of INTERNAL_DEP_FIELDS) {
+    const deps = owner[field]
+    if (!deps || typeof deps !== 'object') continue
+    for (const [name, value] of Object.entries(deps)) {
+      if (internalNames.has(name)) list.push({ label: `${rel} ${field}.${name}`, value })
+    }
+  }
+  return list
+}
+
+/**
+ * A package.json that carries either the app release version (workspaces) or only
+ * internal dependency pins (bundled plugins keep their own plugin version).
+ */
+function packageManifestTarget(repoRoot, rel, internalNames, { setVersion }) {
   const file = path.join(repoRoot, rel)
   return {
     label: rel,
-    entries: () => [{ label: rel, value: readVersion(readJson(file)) }],
+    entries: () => {
+      const pkg = readJson(file)
+      const list = setVersion ? [{ label: rel, value: pkg.version }] : []
+      return [...list, ...internalDepEntries(rel, pkg, internalNames)]
+    },
     write: (version) => {
-      const value = readJson(file)
-      const before = JSON.stringify(value)
-      mutate(value, version)
-      if (JSON.stringify(value) === before) return 'skip'
-      writeJson(file, value)
+      const pkg = readJson(file)
+      const before = JSON.stringify(pkg)
+      if (setVersion) pkg.version = version
+      for (const field of INTERNAL_DEP_FIELDS) {
+        const deps = pkg[field]
+        if (deps && typeof deps === 'object') rewriteInternalDeps(deps, internalNames, version)
+      }
+      if (JSON.stringify(pkg) === before) return 'skip'
+      writeJson(file, pkg)
       return 'ok'
     }
   }
@@ -66,9 +106,17 @@ function textVersionTarget(repoRoot, rel, pattern, { label = rel, required = tru
   }
 }
 
-function packageLockTarget(repoRoot) {
+function packageLockTarget(repoRoot, internalNames) {
   const rel = 'package-lock.json'
   const file = path.join(repoRoot, rel)
+  const iterEntries = (lock, visit) => {
+    for (const [key, entry] of Object.entries(lock.packages || {})) {
+      if (entry && typeof entry === 'object') visit(key, entry)
+    }
+  }
+  // plugins/* carry their own plugin version; only their internal pins follow the app version.
+  const followsReleaseVersion = (key) =>
+    key !== '' && !key.startsWith('node_modules/') && !key.startsWith('plugins/')
   return {
     label: rel,
     entries: () => {
@@ -77,14 +125,12 @@ function packageLockTarget(repoRoot) {
         { label: `${rel} version`, value: lock.version },
         { label: `${rel} packages[""]`, value: lock.packages?.['']?.version }
       ]
-      for (const [key, entry] of Object.entries(lock.packages || {})) {
-        // plugins/* carry their own plugin version (e.g. @biliworkshop/plugin-jump 0.4.1);
-        // only their manifest minHost follows the app release version.
-        if (key === '' || key.startsWith('node_modules/') || key.startsWith('plugins/')) continue
-        if (entry && typeof entry.version === 'string') {
+      iterEntries(lock, (key, entry) => {
+        if (followsReleaseVersion(key) && typeof entry.version === 'string') {
           list.push({ label: `${rel} ${key}`, value: entry.version })
         }
-      }
+        list.push(...internalDepEntries(`${rel} ${key}`, entry, internalNames))
+      })
       return list
     },
     write: (version) => {
@@ -92,10 +138,13 @@ function packageLockTarget(repoRoot) {
       const before = JSON.stringify(lock)
       if (lock.version) lock.version = version
       if (lock.packages?.['']?.version) lock.packages[''].version = version
-      for (const [key, entry] of Object.entries(lock.packages || {})) {
-        if (key === '' || key.startsWith('node_modules/') || key.startsWith('plugins/')) continue
-        if (entry && typeof entry.version === 'string') entry.version = version
-      }
+      iterEntries(lock, (key, entry) => {
+        if (followsReleaseVersion(key) && typeof entry.version === 'string') entry.version = version
+        for (const field of INTERNAL_DEP_FIELDS) {
+          const deps = entry[field]
+          if (deps && typeof deps === 'object') rewriteInternalDeps(deps, internalNames, version)
+        }
+      })
       if (JSON.stringify(lock) === before) return 'skip'
       writeJson(file, lock)
       return 'ok'
@@ -109,14 +158,21 @@ function packageLockTarget(repoRoot) {
  * `write(version)` (returns 'ok' when a file changed, 'skip' when already current).
  */
 export function collectVersionTargets(repoRoot) {
+  const workspaceDirs = listWorkspaceDirs(repoRoot, ['packages', 'apps'])
+  const pluginDirs = listWorkspaceDirs(repoRoot, ['plugins'])
+  const internalNames = new Set()
+  for (const dir of [...workspaceDirs, ...pluginDirs]) {
+    const pkg = readJson(path.join(repoRoot, dir, 'package.json'))
+    if (typeof pkg.name === 'string') internalNames.add(pkg.name)
+  }
+
   const targets = [
-    jsonVersionTarget(repoRoot, 'package.json', (pkg) => pkg.version, (pkg, version) => {
-      pkg.version = version
-    }),
-    ...listWorkspaceDirs(repoRoot).map((dir) =>
-      jsonVersionTarget(repoRoot, `${dir}/package.json`, (pkg) => pkg.version, (pkg, version) => {
-        pkg.version = version
-      })
+    packageManifestTarget(repoRoot, 'package.json', internalNames, { setVersion: true }),
+    ...workspaceDirs.map((dir) =>
+      packageManifestTarget(repoRoot, `${dir}/package.json`, internalNames, { setVersion: true })
+    ),
+    ...pluginDirs.map((dir) =>
+      packageManifestTarget(repoRoot, `${dir}/package.json`, internalNames, { setVersion: false })
     ),
     // Text replaces keep the hand-formatted tauri.conf.json / manifests intact.
     textVersionTarget(repoRoot, 'apps/installer/src-tauri/tauri.conf.json', TAURI_CONF_VERSION),
@@ -125,8 +181,9 @@ export function collectVersionTargets(repoRoot) {
     textVersionTarget(repoRoot, 'apps/installer/src-tauri/Cargo.toml', CARGO_PACKAGE_VERSION),
     // Keeps `cargo check --locked` happy.
     textVersionTarget(repoRoot, 'apps/installer/src-tauri/Cargo.lock', CARGO_LOCK_INSTALLER_VERSION),
-    packageLockTarget(repoRoot)
+    packageLockTarget(repoRoot, internalNames)
   ]
+
   const pluginsDir = path.join(repoRoot, 'plugins')
   for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
