@@ -9,7 +9,7 @@ BiliWorkshop 开发者与用户文档入口。
 - [快速开始](getting-started.md)：环境要求、安装依赖、构建、类型检查、测试、清理、安装器构建与运行流程。
 - [插件开发](plugin-development.md)：插件目录结构、manifest、CLI、`permissions.antd` 与 Vue 3 + Antdv Next 运行时（`createAntApp`）、legacy 宿主 UI 桥、生命周期与设置。
 - [权限说明](permissions.md)：`dom` / `player` / `storage` / `ui` / `clipboard` / `network` / `antd` 等权限的行为、风险与 `bili.http` 安全边界。
-- [打包与发布](publishing.md)：打包内容、许可与第三方声明、`renderer.js` 产物策略、商店/M2 现状。
+- [打包与发布](publishing.md)：打包内容、许可与第三方声明、`renderer.js` 产物策略、商店与索引现状、客户端发版与更新检查。
 
 ## 其他文档
 

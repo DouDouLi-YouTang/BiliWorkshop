@@ -1,6 +1,6 @@
 # 打包与发布
 
-本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，商店/索引链路的当前状态（M2 客户端链路已实现，社区插件由发布 workflow 自动发布 npm 并登记 `registry.json`；索引签名留待后续），以及客户端发版与更新检查（统一版本号、`latest.json`、运行时刷新）。
+本页说明如何打包插件、zip 内容、许可证与第三方声明要求、`renderer.js` 产物策略，商店/索引链路的当前状态（客户端商店链路已实现，社区插件由发布 workflow 自动发布 npm 并登记 `registry.json`；索引签名留待后续），以及客户端发版与更新检查（统一版本号、`latest.json`、运行时刷新）。
 
 > **非官方声明**：本项目与哔哩哔哩无隶属关系；修改官方客户端可能违反其用户协议，风险自负。插件不得绕过付费内容、DRM、登录或授权校验，不得分发官方客户端文件。仓库根目录及除 `plugins/jump` 外的代码为 MIT；`plugins/jump` 为 GPL-3.0-only（见 [LICENSE](../LICENSE) 与 [plugins/jump/LICENSE](../plugins/jump/LICENSE)）。
 
@@ -70,12 +70,12 @@ npm run pack
 
 ## 5. 本地安装与分发
 
-当前（M1）支持的本地安装方式：
+支持的本地安装方式：
 
 1. 本地 zip：在客户端内管理器“已安装”页点击“安装 zip”，选择 `build/plugins/<id>/<版本>/<id>-<version>.zip`（未用 `--out` 时是 `<插件目录>/dist/<id>-<version>.zip`）。
 2. 开发目录：将插件目录复制到 `%APPDATA%\BiliWorkshop\plugins-dev\<id>\`（包含 `manifest.json` 与入口），Host 监听变化并热切换。
 
-商店分发（M2）：
+商店分发：
 
 - 社区插件与未审核插件都发布到 npm，客户端优先从 npmmirror 下载 tarball 并校验 `sha256`；
 - 本地 zip 仅用于开发调试与离线安装，不再作为商店安装来源；
@@ -88,9 +88,9 @@ npm run pack
 - manifest 的 `id` 不得以 `biliworkshop.` 开头（该命名空间保留给社区插件），建议 `<github用户名>.<插件名>`；
 - 未审核插件安装前 Host 必须弹出完整权限清单，用户逐条确认后才安装；默认手动更新（商店标「可更新」）。
 
-## 6. 商店、索引与校验（M2 现状）
+## 6. 商店、索引与校验
 
-**M2 客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。当前状态：
+**客户端商店链路已实现**（索引签名 Ed25519 与远端黑名单除外）。当前状态：
 
 - 独立 registry 仓库（`biliworkshop-registry`）由 [registry-starter/](../registry-starter/README.md) 模板初始化：`registry.json`（社区区，由主仓库发布 workflow 自动写入）+ `community.json`（未审核区，GitHub Actions 每小时抓 `topic:biliworkshop-plugin` 生成）+ `latest.json`（客户端更新清单，由主仓库发版 workflow 写入，见第 7 节）；首次发布前 `registry.json` 为空数组，客户端会回退到内置兜底快照；
 - Host：`apiVersion` 兼容判断（不支持的插件不加载、商店置灰禁装）、本地黑名单、商店 IPC（索引拉取、准备/提交安装、更新、回滚、举报/外部链接）；

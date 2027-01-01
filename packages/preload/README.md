@@ -23,7 +23,7 @@
   - 侧边栏克隆入口（层叠图标）+ 快捷键 `Ctrl+Shift+B` 兜底；`hashchange`/`popstate` 时隐藏。
 - 管理器 bundle 随 preload 打包（Vue runtime-only production 构建），并产出独立的 `ui-runtime.js`；`dist/index.js` 包含内嵌管理器。
 - 热加载与生命周期：监听 host 的 `plugins:changed`，串行同步插件列表并按 `version/rev/ dir` diff；新增/启用直接注入新 isolated world，更新/禁用/卸载先执行 `bili.host.onDispose(cb)` 回调和自动资源清理（`dom.mount` 宿主、`ui.toast`/`notify`/`dialog`、`player.on`/`events.on` 定时器、`settings.onChange`、`settings.registerAction`），更新后重新注入；未注册 `onDispose` 的插件自动 `location.reload()` 兜底。
-- 管理器已升级为 Vue 3 + Antdv Next 插件市场（已安装 / 商店空态 / 设置 / 关于）；商店数据链路仍待 M2。
+- 管理器为 Vue 3 + Antdv Next 插件市场（已安装 / 商店 / 设置 / 关于、检查更新、权限确认弹窗等），商店与更新检查数据链路通过 Host IPC 接入。
 
 ## 构建
 
@@ -37,7 +37,7 @@ npm run build -w @biliworkshop/preload
 
 - `biliBridgePc` 白名单桥接。
 - 权限拒绝日志/安装页展示完善。
-- 商店数据链路（M2，registry / 签名 / 下载安装）。
+- 商店索引签名（Ed25519）。
 - 插件 ID/入口路径的完整规范化与根目录包含检查（当前入口按 `plugin.dir + entry` 读取，依赖宿主校验）。
 - 播放器 API 在有视频时做端到端 seek 测试。
 

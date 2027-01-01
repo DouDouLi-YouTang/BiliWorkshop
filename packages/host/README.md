@@ -18,7 +18,7 @@
 - 插件变更广播：安装/启停/卸载成功后向所有 webContents 发送 `biliworkshop:plugins:changed`（带 `{ reason, pluginId }`）；插件记录带 `rev` 指纹（entry 与 manifest 的 mtime/size），供 preload 识别同版本覆盖更新。
 - dev 热加载：监听 `plugins-dev`，防抖后广播 `plugins:changed`，由 preload 决定热切换或兜底刷新页面。
 - 管理器 IPC：插件列表、启停/安装/卸载、版本、打开数据/日志目录、读取插件日志、读取/更新插件设置、插件日志写入、存储读写。
-- 商店（M2）：
+- 商店：
   - manifest `apiVersion` 兼容判断（`api-version.ts`）：不支持的 `apiVersion` 的插件不加载（本地/dev/zip/商店一致），商店列表置灰禁装并提示原因；
   - 本地黑名单（`blacklist.ts`，随版本发布的内置列表）：命中即拒绝安装/更新/加载；
   - 索引拉取（`store-config.ts` / `store-fallback.ts` / `store-http.ts`）：GitHub 官方源（Pages / raw）→ 内置公共镜像（jsDelivr 多个节点）→ 用户自定义镜像 → App 内置快照；只读静态 JSON，不调 GitHub API；

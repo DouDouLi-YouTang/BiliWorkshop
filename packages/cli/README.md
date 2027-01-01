@@ -37,7 +37,7 @@ node packages/cli/dist/index.js pack plugins/jump --out build/plugins   # 仓库
 - 声明 `permissions.antd: true` 的插件可直接 `import` `vue`、`antdv-next`、`@antdv-next/icons`、`@antdv-next/cssinjs`、`dayjs` 与 `@biliworkshop/ui`；CLI 在构建时把它们映射到宿主注入的 `globalThis.__BILIWORKSHOP_UI__` 运行时，不会内联 Vue/Ant 代码。
 - `validate` 校验 `manifest.id`（`^[A-Za-z0-9._-]+$`）、`name`、`version`、`pages` 非空、`permissions` 为对象；不要求入口已构建。
 - `pack` 要求入口文件存在；zip 包含 `manifest.json`、入口、可选样式（`manifest.styles`/`styles.css`）、`assets/`，以及目录下存在的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`。默认输出 `<插件目录>/dist/<id>-<version>.zip`；传 `--out <目录>`（也支持 `--out=<目录>`）时输出 `<目录>/<id>/<版本>/<id>-<version>.zip`，便于按插件与版本归档。未知 `--flag` 会被拒绝。
-- 插件索引/商店签名相关工具（M2）尚未实现；见 [docs/publishing.md](../../docs/publishing.md)。
+- 插件索引/商店签名相关工具尚未实现；见 [docs/publishing.md](../../docs/publishing.md)。
 - 根仓库脚本：`npm run build`（先构建 SDK/CLI 再构建插件）、`npm run build:plugins`、`npm run check:renderer`（校验已提交的 `plugins/jump/renderer.js` 与源码一致）、`npm run clean`（清理 `dist/`，保留已提交的 `renderer.js`）。
 
 ## 许可
