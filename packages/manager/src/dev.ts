@@ -682,6 +682,9 @@ const logs: Record<string, string> = {
     '[2026-12-15T00:20:11.021Z] hello loaded\n[2026-12-15T00:20:12.204Z] hello marker=true node=yes'
 }
 
+let mockMirrors = { registryMirrors: [] as string[], githubMirrors: [] as string[] }
+const mockProgressListeners = new Set<(progress: any) => void>()
+
 const mockBridge: ManagerBridge = {
   async listPlugins() {
     await new Promise((resolve) => setTimeout(resolve, 180))
@@ -951,6 +954,50 @@ const mockBridge: ManagerBridge = {
   async storeOpenExternal() {
     return true
   },
+  async getMirrors() {
+    return { ...mockMirrors }
+  },
+  async saveMirrors(next) {
+    mockMirrors = {
+      registryMirrors: next.registryMirrors || mockMirrors.registryMirrors,
+      githubMirrors: next.githubMirrors || mockMirrors.githubMirrors
+    }
+    return { ...mockMirrors }
+  },
+  async getUpdateInstallState() {
+    return { pendingRestart: null, rollback: null }
+  },
+  async dismissUpdateRollback() {
+    return true
+  },
+  async installUpdate() {
+    for (const percent of [15, 55, 90, 100]) {
+      for (const listener of mockProgressListeners) {
+        listener({
+          stage: percent < 100 ? 'downloading' : 'ready-restart',
+          version: '0.3.0',
+          mode: 'runtime',
+          sourceLabel: '镜像站（gh-proxy.com）',
+          loaded: percent * 18000,
+          total: 1800000,
+          percent,
+          message: percent < 100 ? '正在通过镜像站下载…' : '更新已就绪，重启客户端生效'
+        })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    }
+    return { ok: true, stage: 'ready-restart', mode: 'runtime', version: '0.3.0', aMode: false }
+  },
+  async cancelUpdate() {
+    return true
+  },
+  async restartClient() {
+    return { ok: true }
+  },
+  onUpdateProgress(listener) {
+    mockProgressListeners.add(listener)
+    return () => mockProgressListeners.delete(listener)
+  },
   async checkUpdate(request) {
     await new Promise((resolve) => setTimeout(resolve, 180))
     const checkedAt = new Date().toISOString()
@@ -959,16 +1006,24 @@ const mockBridge: ManagerBridge = {
         status: 'update-available',
         currentVersion: APP_VERSION,
         checkedAt,
+        installMode: 'runtime',
+        installSize: 1_800_000,
         latest: {
-          version: '0.2.0',
-          tag: 'v0.2.0',
+          version: '0.3.0',
+          tag: 'v0.3.0',
           publishedAt: '2027-01-01T08:00:00Z',
           notes:
-            '## 更新内容\n\n- 新增：插件市场支持检查主程序更新\n- 新增：安装器支持只刷新运行时文件\n- 修复：若干已知问题\n\n完整变更请查看 GitHub Releases。',
+            '## 更新内容\n\n- 新增：支持在 B 站内直接通过 GitHub 镜像站更新运行时\n- 修复：若干已知问题',
           downloadUrl:
-            'https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v0.2.0/BiliWorkshop-Setup-0.2.0.exe',
+            'https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v0.3.0/BiliWorkshop_0.3.0_x64-setup.exe',
           sha256: 'a'.repeat(64),
-          size: 85412345
+          size: 2_450_000,
+          runtime: {
+            url: 'https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v0.3.0/biliworkshop-runtime-0.3.0.zip',
+            sha256: 'b'.repeat(64),
+            size: 1_800_000,
+            minBootstrapVersion: '0.2.0'
+          }
         },
         cached: request?.force !== true
       }

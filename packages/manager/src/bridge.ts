@@ -174,6 +174,13 @@ export interface ManagerStoreCommitRequest {
   confirmedPermissionKeys?: string[]
 }
 
+export interface ManagerUpdateLatestRuntime {
+  url: string
+  sha256: string
+  size: number
+  minBootstrapVersion?: string
+}
+
 export interface ManagerUpdateLatest {
   version: string
   tag: string
@@ -182,6 +189,8 @@ export interface ManagerUpdateLatest {
   downloadUrl: string
   sha256: string
   size: number
+  runtime?: ManagerUpdateLatestRuntime
+  requiresInstaller?: boolean
 }
 
 export interface ManagerUpdateCheckResult {
@@ -189,8 +198,78 @@ export interface ManagerUpdateCheckResult {
   currentVersion: string
   checkedAt: string | null
   latest: ManagerUpdateLatest | null
+  installMode?: 'runtime' | 'installer'
+  installSize?: number
+  installReason?: string
   error?: string
   cached?: boolean
+}
+
+export interface ManagerMirrorsConfig {
+  registryMirrors: string[]
+  githubMirrors: string[]
+}
+
+export interface ManagerUpdateProgress {
+  stage:
+    | 'checking'
+    | 'downloading'
+    | 'verifying'
+    | 'applying'
+    | 'ready-restart'
+    | 'launching-installer'
+    | 'cancelled'
+    | 'error'
+  version?: string
+  mode?: 'runtime' | 'installer'
+  sourceLabel?: string
+  sourceUrl?: string
+  loaded?: number
+  total?: number
+  percent?: number
+  message?: string
+}
+
+export interface ManagerUpdateInstallAttempt {
+  kind: 'custom-mirror' | 'builtin-mirror' | 'official-github'
+  id: string
+  label: string
+  url: string
+  ok: boolean
+  error?: string
+  sha256Mismatch?: boolean
+}
+
+export interface ManagerUpdateInstallResult {
+  ok: boolean
+  stage: 'ready-restart' | 'launching-installer' | 'cancelled' | 'error'
+  mode?: 'runtime' | 'installer'
+  version?: string
+  aMode?: boolean
+  installerPath?: string
+  sourceLabel?: string
+  fallbackUrl?: string
+  sha256Mismatch?: boolean
+  error?: string
+  attempts?: ManagerUpdateInstallAttempt[]
+}
+
+export interface ManagerUpdateRollbackNotice {
+  failedVersion: string
+  restoredVersion: string
+  reason: string
+  rolledBackAt: string
+}
+
+export interface ManagerUpdateInstallState {
+  pendingRestart: { version: string; mode: 'runtime'; aMode: boolean } | null
+  rollback: ManagerUpdateRollbackNotice | null
+}
+
+export interface ManagerRestartResult {
+  ok: boolean
+  aMode?: boolean
+  error?: string
 }
 
 export interface ManagerStoreReportRequest {
@@ -223,7 +302,19 @@ export interface ManagerBridge {
   storeRollback?(id: string): Promise<ManagerPlugin[]>
   storeOpenReport?(request: ManagerStoreReportRequest): Promise<string>
   storeOpenExternal?(url: string): Promise<boolean>
+  getMirrors?(): Promise<ManagerMirrorsConfig>
+  saveMirrors?(config: Partial<ManagerMirrorsConfig>): Promise<ManagerMirrorsConfig>
   checkUpdate?(options?: { force?: boolean; customMirrors?: string[] }): Promise<ManagerUpdateCheckResult>
+  getUpdateInstallState?(): Promise<ManagerUpdateInstallState>
+  dismissUpdateRollback?(): Promise<boolean>
+  installUpdate?(options?: {
+    refresh?: boolean
+    customRegistryMirrors?: string[]
+    customGithubMirrors?: string[]
+  }): Promise<ManagerUpdateInstallResult>
+  cancelUpdate?(): Promise<boolean>
+  restartClient?(): Promise<ManagerRestartResult>
+  onUpdateProgress?(listener: (progress: ManagerUpdateProgress) => void): () => void
 }
 
 export interface ManagerController {

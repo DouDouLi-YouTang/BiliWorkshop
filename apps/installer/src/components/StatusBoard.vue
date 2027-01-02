@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isRuntimeOutdated } from '../lib/gating'
+import { isRuntimeNewer, isRuntimeOutdated } from '../lib/gating'
 import type { ClientStatusResult } from '../types'
 
 const props = defineProps<{
@@ -38,6 +38,13 @@ const view = computed<{ headline: string; message: string; tone: string }>(() =>
           headline: '运行时需要更新',
           message: `补丁已安装，但运行时文件还是 ${current}（最新 v${props.status?.embeddedVersion}）。点击“更新运行时”即可刷新，无需重新安装补丁。`,
           tone: '#0A9BFF'
+        }
+      }
+      if (isRuntimeNewer(props.status)) {
+        return {
+          headline: '补丁已安装',
+          message: `工坊运行时已是更新版本 v${props.status?.runtimeVersion}（高于安装器内置 v${props.status?.embeddedVersion}），正常启动客户端即可加载插件。`,
+          tone: '#19A879'
         }
       }
       return {

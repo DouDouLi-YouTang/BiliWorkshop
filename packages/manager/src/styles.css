@@ -1104,6 +1104,11 @@
   box-shadow: 0 0 0 4px rgba(0, 174, 236, 0.16);
 }
 
+.bw-update-banner-dot.is-ready {
+  background: var(--bw-success);
+  box-shadow: 0 0 0 4px rgba(0, 168, 112, 0.18);
+}
+
 .bw-update-banner-text {
   min-width: 0;
   overflow: hidden;

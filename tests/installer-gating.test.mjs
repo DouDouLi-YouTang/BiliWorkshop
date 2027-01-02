@@ -56,4 +56,15 @@ test('runtime refresh is offered only for patched clients with an outdated runti
   assert.equal(gating.isRuntimeOutdated({ status: 'patched', runtimeVersion: '0.1.0-m1' }), false)
   assert.equal(gating.isRuntimeOutdated(null), false)
   assert.equal(gating.isRuntimeOutdated(undefined), false)
+
+  // Newer in-app updated runtime must NOT be flagged as outdated / downgraded.
+  assert.equal(gating.isRuntimeOutdated(patched('0.2.0', '0.1.0')), false)
+  assert.equal(gating.isRuntimeOutdated(patched('0.10.0', '0.2.0')), false)
+  assert.equal(gating.isRuntimeOutdated(patched('0.2.0', '0.2.0-rc.1')), false)
+  assert.equal(gating.isRuntimeOutdated(patched('0.2.0-rc.1', '0.2.0')), true)
+
+  assert.equal(gating.isRuntimeNewer(patched('0.2.0', '0.1.0')), true)
+  assert.equal(gating.isRuntimeNewer(patched('0.1.0', '0.1.0')), false)
+  assert.equal(gating.isRuntimeNewer(patched('0.1.0-m1', '0.1.0')), false)
+  assert.equal(gating.isRuntimeNewer({ ...patched('0.2.0', '0.1.0'), status: 'needs-repair' }), false)
 })

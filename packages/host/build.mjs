@@ -7,6 +7,8 @@ const version = JSON.parse(
 ).version
 
 const outfile = fileURLToPath(new URL('./dist/index.js', import.meta.url))
+const bootstrapTemplate = fileURLToPath(new URL('./src/bootstrap.template.js', import.meta.url))
+const bootstrapOutfile = fileURLToPath(new URL('./dist/bootstrap.js', import.meta.url))
 fs.mkdirSync(new URL('./dist', import.meta.url), { recursive: true })
 
 await build({
@@ -21,4 +23,6 @@ await build({
   },
   outfile
 })
-console.log(`host built: ${outfile} (v${version})`)
+const bootstrapSource = fs.readFileSync(bootstrapTemplate, 'utf8').replaceAll('__VERSION__', version)
+fs.writeFileSync(bootstrapOutfile, bootstrapSource, 'utf8')
+console.log(`host built: ${outfile}; bootstrap built: ${bootstrapOutfile} (v${version})`)

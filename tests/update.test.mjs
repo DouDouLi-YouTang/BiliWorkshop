@@ -15,6 +15,7 @@ let managerUpdate
 let managerFormat
 let storeConfig
 let releaseLatest
+let packageRuntime
 
 function latestFixture(overrides = {}) {
   return {
@@ -51,6 +52,9 @@ before(async () => {
   storeConfig = await bundle('packages/host/src/store-config.ts', 'store-config')
   releaseLatest = await import(
     pathToFileURL(path.join(repoRoot, 'scripts', 'release-latest-json.mjs')).href
+  )
+  packageRuntime = await import(
+    pathToFileURL(path.join(repoRoot, 'scripts', 'package-runtime.mjs')).href
   )
 })
 
@@ -145,46 +149,110 @@ test('buildUpdateResult compares against the current version', () => {
   assert.equal(cached.cached, true)
 })
 
-test('fetchLatestWithFallback tries each registry source in order', async () => {
+test('fetchLatestWithFallback tries mirrors before official sources', async () => {
   const candidates = storeConfig.registrySourceCandidates(['https://custom.example.test/reg'])
   const valid = latestFixture({ version: '0.2.0' })
   const seen = []
   const result = await updateCheck.fetchLatestWithFallback(candidates, async (url) => {
     seen.push(url)
-    if (url === `${storeConfig.OFFICIAL_PAGES_BASE}/latest.json`) {
-      throw new Error('pages down')
+    if (url === 'https://custom.example.test/reg/latest.json') {
+      throw new Error('custom down')
     }
-    if (url === `${storeConfig.OFFICIAL_RAW_BASE}/latest.json`) {
+    if (url.startsWith('https://cdn.jsdelivr.net/')) {
       return JSON.stringify(valid)
     }
     throw new Error('unexpected url')
   })
   assert.equal(result.latest.version, '0.2.0')
-  assert.equal(result.sourceKind, 'official-raw')
-  assert.equal(result.sourceUrl, `${storeConfig.OFFICIAL_RAW_BASE}/latest.json`)
+  assert.equal(result.sourceKind, 'builtin-mirror')
   assert.equal(result.attempts.length, 2)
   assert.equal(result.attempts[0].ok, false)
-  assert.match(result.attempts[0].error, /pages down/)
+  assert.match(result.attempts[0].error, /custom down/)
   assert.equal(result.attempts[1].ok, true)
-  assert.deepEqual(seen, [
-    `${storeConfig.OFFICIAL_PAGES_BASE}/latest.json`,
-    `${storeConfig.OFFICIAL_RAW_BASE}/latest.json`
-  ])
+  assert.equal(seen[0], 'https://custom.example.test/reg/latest.json')
+  assert.ok(seen[1].startsWith('https://cdn.jsdelivr.net/'))
 })
 
-test('fetchLatestWithFallback skips invalid documents and reaches custom mirrors', async () => {
+test('fetchLatestWithFallback skips invalid documents and reaches official raw fallback', async () => {
   const candidates = storeConfig.registrySourceCandidates(['https://custom.example.test/reg'])
   const result = await updateCheck.fetchLatestWithFallback(candidates, async (url) => {
-    if (url.startsWith('https://custom.example.test/reg/')) {
+    if (url === `${storeConfig.OFFICIAL_RAW_BASE}/latest.json`) {
       return JSON.stringify(latestFixture({ version: '0.3.0', tag: 'v0.3.0' }))
     }
     return '{"schemaVersion":1,"version":"broken"}'
   })
-  assert.equal(result.sourceKind, 'custom-mirror')
+  assert.equal(result.sourceKind, 'official-raw')
   assert.equal(result.latest.version, '0.3.0')
   assert.equal(result.attempts.length, candidates.length)
   assert.ok(result.attempts.slice(0, -1).every((attempt) => !attempt.ok))
   assert.equal(result.attempts.at(-1).ok, true)
+})
+
+test('resolveUpdatePlan picks runtime when compatible and falls back to installer when required', () => {
+  const withRuntime = updateCheck.parseLatestJson(
+    JSON.stringify(
+      latestFixture({
+        version: '0.3.0',
+        tag: 'v0.3.0',
+        runtime: {
+          url: 'https://github.com/example/BiliWorkshop/releases/download/v0.3.0/biliworkshop-runtime-0.3.0.zip',
+          sha256: 'd'.repeat(64),
+          size: 1_500_000,
+          minBootstrapVersion: '0.2.0'
+        }
+      })
+    )
+  )
+  assert.equal(updateCheck.resolveUpdatePlan(withRuntime, '0.2.0').mode, 'runtime')
+  assert.equal(updateCheck.resolveUpdatePlan(withRuntime, '0.2.0').size, 1_500_000)
+  assert.equal(updateCheck.resolveUpdatePlan(withRuntime, '0.1.0').mode, 'installer')
+
+  const forcedInstaller = updateCheck.parseLatestJson(
+    JSON.stringify({
+      ...withRuntime,
+      requiresInstaller: true
+    })
+  )
+  assert.equal(updateCheck.resolveUpdatePlan(forcedInstaller, '0.2.0').mode, 'installer')
+
+  const legacyDoc = updateCheck.parseLatestJson(JSON.stringify(latestFixture()))
+  assert.equal(updateCheck.resolveUpdatePlan(legacyDoc, '0.2.0').mode, 'installer')
+})
+
+test('buildLatestJson supports optional runtime metadata and packageRuntimeBundle builds valid zip', () => {
+  const doc = releaseLatest.buildLatestJson({
+    version: '0.3.0',
+    tag: 'v0.3.0',
+    notes: '更新',
+    downloadUrl: 'https://github.com/example/BiliWorkshop/releases/download/v0.3.0/setup.exe',
+    sha256: 'a'.repeat(64),
+    size: '2000000',
+    publishedAt: '2027-01-01T08:00:00Z',
+    runtimeUrl: 'https://github.com/example/BiliWorkshop/releases/download/v0.3.0/runtime.zip',
+    runtimeSha256: 'E'.repeat(64),
+    runtimeSize: '123456',
+    minBootstrapVersion: '0.2.0'
+  })
+  assert.deepEqual(doc.runtime, {
+    url: 'https://github.com/example/BiliWorkshop/releases/download/v0.3.0/runtime.zip',
+    sha256: 'e'.repeat(64),
+    size: 123456,
+    minBootstrapVersion: '0.2.0'
+  })
+  assert.equal(updateCheck.parseLatestJson(JSON.stringify(doc)).runtime.size, 123456)
+
+  const fakeRoot = path.join(tempDir, 'fake-repo')
+  fs.mkdirSync(path.join(fakeRoot, 'packages', 'host', 'dist'), { recursive: true })
+  fs.mkdirSync(path.join(fakeRoot, 'packages', 'preload', 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(fakeRoot, 'package.json'), JSON.stringify({ version: '0.3.0' }))
+  fs.writeFileSync(path.join(fakeRoot, 'packages', 'host', 'dist', 'index.js'), 'host')
+  fs.writeFileSync(path.join(fakeRoot, 'packages', 'host', 'dist', 'bootstrap.js'), 'boot')
+  fs.writeFileSync(path.join(fakeRoot, 'packages', 'preload', 'dist', 'index.js'), 'preload')
+  fs.writeFileSync(path.join(fakeRoot, 'packages', 'preload', 'dist', 'ui-runtime.js'), 'ui')
+  const pkgResult = packageRuntime.packageRuntimeBundle({ rootDir: fakeRoot })
+  assert.equal(pkgResult.version, '0.3.0')
+  assert.equal(fs.existsSync(pkgResult.outFile), true)
+  assert.equal(fs.existsSync(`${pkgResult.outFile}.sha256`), true)
 })
 
 test('fetchLatestWithFallback aggregates errors when every source fails', async () => {
@@ -383,6 +451,22 @@ test('describeUpdateState drives the About tab status text', () => {
     latest: null,
     error: 'network down'
   })
+
+  const pendingState = managerUpdate.describeUpdateState(null, false, false, '0.3.0')
+  assert.equal(pendingState.tone, 'success')
+  assert.match(pendingState.text, /v0\.3\.0 已就绪/)
+  assert.equal(pendingState.canView, true)
+
+  assert.equal(
+    managerUpdate.effectiveUpdateMode({
+      status: 'update-available',
+      currentVersion: '0.2.0',
+      checkedAt: null,
+      latest: { ...latest, runtime: { url: 'https://github.com/a/b.zip', sha256: 'a'.repeat(64), size: 512 } }
+    }),
+    'runtime'
+  )
+  assert.equal(managerUpdate.formatProgressBytes(1024, 2048), '1 KB / 2 KB')
 })
 
 test('update formatting helpers normalize notes, dates, and sizes', () => {

@@ -244,13 +244,50 @@ test('mirror normalization and source candidate order', () => {
   assert.deepEqual(mirrors, ['https://b.example.com/x', 'https://a.example.com'])
 
   const candidates = config.registrySourceCandidates(mirrors)
-  assert.equal(candidates[0].kind, 'official-pages')
-  assert.equal(candidates[1].kind, 'official-raw')
-  assert.ok(candidates.some((item) => item.kind === 'builtin-mirror'))
-  const firstCustom = candidates.findIndex((item) => item.kind === 'custom-mirror')
-  const lastBuiltin = candidates.map((item) => item.kind).lastIndexOf('builtin-mirror')
-  assert.ok(firstCustom > lastBuiltin, 'custom mirrors must come after built-in mirrors')
+  assert.equal(candidates[0].kind, 'custom-mirror')
+  assert.equal(candidates[1].kind, 'custom-mirror')
+  const firstBuiltin = candidates.findIndex((item) => item.kind === 'builtin-mirror')
+  const lastCustom = candidates.map((item) => item.kind).lastIndexOf('custom-mirror')
+  const officialPagesIdx = candidates.findIndex((item) => item.kind === 'official-pages')
+  const officialRawIdx = candidates.findIndex((item) => item.kind === 'official-raw')
+  assert.ok(firstBuiltin > lastCustom, 'built-in mirrors must come after custom mirrors')
+  assert.ok(officialPagesIdx > firstBuiltin, 'official-pages must come after built-in mirrors')
+  assert.ok(officialRawIdx > officialPagesIdx, 'official-raw must come after official-pages')
   assert.equal(config.indexFileUrl(candidates[0], 'registry.json').endsWith('/registry.json'), true)
+
+  assert.equal(config.normalizeGithubMirror('https://ghfast.top/'), 'https://ghfast.top')
+  assert.equal(
+    config.normalizeGithubMirror('https://mirror.example.com/proxy?url={url}'),
+    'https://mirror.example.com/proxy?url={url}'
+  )
+  assert.equal(config.normalizeGithubMirror('http://127.0.0.1:9000/'), 'http://127.0.0.1:9000')
+  assert.equal(config.normalizeGithubMirror('http://remote.example.com/'), undefined)
+  assert.equal(config.normalizeGithubMirror('https://user:pass@mirror.example.com/'), undefined)
+
+  const githubMirrors = config.normalizeCustomGithubMirrors([
+    'https://gh-custom.example.com/',
+    'https://gh-custom.example.com',
+    'https://proxy.example.com/?url={url}',
+    'http://evil.example.com'
+  ])
+  assert.deepEqual(githubMirrors, [
+    'https://gh-custom.example.com',
+    'https://proxy.example.com/?url={url}'
+  ])
+
+  const targetUrl =
+    'https://github.com/DouDouLi-YouTang/BiliWorkshop/releases/download/v0.3.0/biliworkshop-runtime-0.3.0.zip'
+  const dlCandidates = config.githubDownloadCandidates(targetUrl, githubMirrors)
+  assert.equal(dlCandidates[0].kind, 'custom-mirror')
+  assert.equal(dlCandidates[0].url, `https://gh-custom.example.com/${targetUrl}`)
+  assert.equal(dlCandidates[1].kind, 'custom-mirror')
+  assert.equal(
+    dlCandidates[1].url,
+    `https://proxy.example.com/?url=${encodeURIComponent(targetUrl)}`
+  )
+  assert.ok(dlCandidates.some((item) => item.kind === 'builtin-mirror'))
+  assert.equal(dlCandidates.at(-1).kind, 'official-github')
+  assert.equal(dlCandidates.at(-1).url, targetUrl)
 
   const npmUrls = config.buildNpmTarballUrls('@scope/pkg', '1.2.3')
   assert.deepEqual(npmUrls, [
@@ -352,11 +389,17 @@ test('report URL carries plugin id, version and repository', () => {
   assert.match(url.searchParams.get('body'), /https:\/\/github\.com\/alice\/bw-auto-scroll/)
 })
 
-test('store index fallback: official -> builtin mirror -> custom mirror -> snapshot', async () => {
+test('store index fallback: custom mirror -> builtin mirror -> official -> snapshot', async () => {
   const candidates = config.registrySourceCandidates(['https://custom.example.test/reg'])
-  const official = config.indexFileUrl(candidates[0], 'registry.json')
-  const builtin = config.indexFileUrl(candidates[2], 'registry.json')
-  const custom = config.indexFileUrl(candidates[candidates.length - 1], 'registry.json')
+  const custom = config.indexFileUrl(candidates[0], 'registry.json')
+  const builtin = config.indexFileUrl(
+    candidates.find((item) => item.kind === 'builtin-mirror'),
+    'registry.json'
+  )
+  const official = config.indexFileUrl(
+    candidates.find((item) => item.kind === 'official-pages'),
+    'registry.json'
+  )
   const okBody = JSON.stringify({
     schemaVersion: 1,
     plugins: [makeIndexPlugin({ id: 'biliworkshop.jump' })]
@@ -374,7 +417,7 @@ test('store index fallback: official -> builtin mirror -> custom mirror -> snaps
   })
   assert.equal(toCustom.sourceKind, 'custom-mirror')
   assert.equal(toCustom.index.plugins.length, 1)
-  assert.equal(toCustom.attempts.filter((item) => !item.ok).length, candidates.length - 1)
+  assert.equal(toCustom.attempts.length, 1)
 
   const toBuiltin = await fallback.fetchStoreIndexWithFallback({
     zone: 'community',
@@ -382,12 +425,24 @@ test('store index fallback: official -> builtin mirror -> custom mirror -> snaps
     candidates,
     snapshot: { plugins: [], generatedAt: null },
     fetchText: async (url) => {
-      if (url === official) throw new Error('HTTP 500')
+      if (url === custom) throw new Error('custom offline')
       if (url === builtin) return okBody
-      throw new Error('should not reach custom')
+      throw new Error('should not reach official')
     }
   })
   assert.equal(toBuiltin.sourceKind, 'builtin-mirror')
+
+  const toOfficial = await fallback.fetchStoreIndexWithFallback({
+    zone: 'community',
+    file: 'registry.json',
+    candidates,
+    snapshot: { plugins: [], generatedAt: null },
+    fetchText: async (url) => {
+      if (url === official) return okBody
+      throw new Error(`HTTP 500: ${url}`)
+    }
+  })
+  assert.equal(toOfficial.sourceKind, 'official-pages')
 
   const toSnapshot = await fallback.fetchStoreIndexWithFallback({
     zone: 'community',
@@ -396,7 +451,7 @@ test('store index fallback: official -> builtin mirror -> custom mirror -> snaps
     snapshot: { plugins: [], generatedAt: null },
     fetchText: async (url) => {
       // Invalid JSON must be treated as a failure and continue falling back.
-      if (url === official) return 'not json'
+      if (url === custom) return 'not json'
       throw new Error('offline')
     }
   })
@@ -518,6 +573,53 @@ test('downloadBuffer follows redirects, enforces limits and rejects non-HTTPS ta
       }
     }),
     /未知下载源/
+  )
+
+  // Progress reporting and cancellation signal.
+  const events = []
+  let cancelListener = null
+  let aborted = false
+  const signal = {
+    get aborted() {
+      return aborted
+    },
+    onCancel(cb) {
+      cancelListener = cb
+      return () => {
+        cancelListener = null
+      }
+    }
+  }
+  const { factory: cancellable } = fakeRequestFactory((req) => {
+    const response = new EventEmitter()
+    response.statusCode = 200
+    response.headers = { 'content-length': '10' }
+    req.emit('response', response)
+    response.emit('data', Buffer.from('1234'))
+    aborted = true
+    cancelListener?.()
+  })
+  await assert.rejects(
+    httpMod.downloadBuffer(cancellable, 'https://example.com/cancel', {
+      maxBytes: 1024,
+      signal,
+      onProgress: (info) => events.push(info)
+    }),
+    /下载已取消/
+  )
+  assert.equal(events.length, 1)
+  assert.equal(events[0].loaded, 4)
+  assert.equal(events[0].total, 10)
+
+  // connectTimeoutMs aborts hung request before response headers arrive.
+  const { factory: hung } = fakeRequestFactory(() => {})
+  await assert.rejects(
+    httpMod.downloadBuffer(hung, 'https://example.com/hang', {
+      maxBytes: 1024,
+      connectTimeoutMs: 30,
+      timeoutMs: 5000
+    }),
+    /连接响应超时/
   )
 })
 

@@ -61,3 +61,9 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Purge jsDelivr CDN cache
+        run: |
+          curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/registry.json" >/dev/null || true
+          curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/community.json" >/dev/null || true
+          curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/latest.json" >/dev/null || true

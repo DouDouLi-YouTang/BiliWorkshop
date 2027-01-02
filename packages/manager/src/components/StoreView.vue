@@ -13,9 +13,6 @@ import {
   Tooltip
 } from 'antdv-next'
 import {
-  CloudSyncOutlined,
-  ExclamationCircleOutlined,
-  InfoCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
   SettingOutlined
@@ -24,17 +21,9 @@ import type {
   ManagerBridge,
   ManagerPlugin,
   ManagerStoreCatalog,
-  ManagerStorePlugin,
-  ManagerStoreSectionMeta,
-  ManagerStoreZone
+  ManagerStorePlugin
 } from '../bridge'
-import {
-  filterStorePlugins,
-  readCustomMirrors,
-  storeZoneLabel,
-  writeCustomMirrors,
-  type StoreFilter
-} from '../lib/store'
+import { filterStorePlugins, type StoreFilter } from '../lib/store'
 import StoreCard from './StoreCard.vue'
 import StoreConsentModal from './StoreConsentModal.vue'
 import StoreDrawer from './StoreDrawer.vue'
@@ -46,6 +35,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'plugins-changed', plugins: ManagerPlugin[]): void
+  (event: 'open-mirrors'): void
 }>()
 
 const { message } = AntApp.useApp()
@@ -58,9 +48,6 @@ const search = ref('')
 const filter = ref<StoreFilter>('all')
 const selectedId = ref<string | null>(null)
 const busyId = ref('')
-const mirrorsOpen = ref(false)
-const mirrorsDraft = ref('')
-const mirrorsSaving = ref(false)
 const consent = ref<{ open: boolean; preview: ManagerStoreInstallPreview | null }>({
   open: false,
   preview: null
@@ -101,39 +88,13 @@ function errMessage(value: unknown): string {
   return String(value)
 }
 
-function sectionSummary(meta: ManagerStoreSectionMeta | undefined): string {
-  if (!meta) return ''
-  const count = `${meta.pluginCount} 个插件`
-  if (meta.sourceKind === 'snapshot') return `${count} · 内置快照（所有索引源均不可用）`
-  return `${count} · 来源：${meta.sourceLabel}`
-}
-
-const hasFallback = computed(() => {
+const isOfflineFallback = computed(() => {
   const sections = catalog.value?.sections
   if (!sections) return false
   return (
     sections.registry.sourceKind === 'snapshot' ||
-    sections.community.sourceKind === 'snapshot' ||
-    sections.registry.sourceKind === 'builtin-mirror' ||
-    sections.community.sourceKind === 'builtin-mirror' ||
-    sections.registry.sourceKind === 'custom-mirror' ||
-    sections.community.sourceKind === 'custom-mirror'
+    sections.community.sourceKind === 'snapshot'
   )
-})
-
-const fallbackDetail = computed(() => {
-  const sections = catalog.value?.sections
-  if (!sections) return ''
-  const parts: string[] = []
-  for (const [label, meta] of [
-    ['社区索引 registry.json', sections.registry],
-    ['未审核索引 community.json', sections.community]
-  ] as const) {
-    if (meta.sourceKind === 'official-pages' || meta.sourceKind === 'official-raw') continue
-    const failed = meta.attempts.filter((item) => !item.ok).length
-    parts.push(`${label} 使用${meta.sourceLabel}${failed ? `（${failed} 个源失败后回退）` : ''}`)
-  }
-  return parts.join('；')
 })
 
 async function loadCatalog(showSkeleton = true): Promise<void> {
@@ -146,8 +107,7 @@ async function loadCatalog(showSkeleton = true): Promise<void> {
   if (showSkeleton) loading.value = true
   error.value = ''
   try {
-    const customMirrors = readCustomMirrors()
-    const next = await props.bridge.storeCatalog({ customMirrors })
+    const next = await props.bridge.storeCatalog({})
     catalog.value = next
     if (Array.isArray(next.autoUpdated) && next.autoUpdated.length > 0) {
       message.success(`已自动更新 ${next.autoUpdated.length} 个社区插件`)
@@ -180,25 +140,7 @@ function closeDetail(): void {
 }
 
 function openMirrors(): void {
-  mirrorsDraft.value = readCustomMirrors().join('\n')
-  mirrorsOpen.value = true
-}
-
-async function saveMirrors(): Promise<void> {
-  if (mirrorsSaving.value) return
-  mirrorsSaving.value = true
-  try {
-    const lines = mirrorsDraft.value
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-    writeCustomMirrors(lines)
-    mirrorsOpen.value = false
-    message.success('已保存自定义镜像，正在刷新商店')
-    await loadCatalog(false)
-  } finally {
-    mirrorsSaving.value = false
-  }
+  emit('open-mirrors')
 }
 
 function requestInstall(plugin: ManagerStorePlugin): void {
@@ -350,7 +292,7 @@ defineExpose({
       <div class="min-w-0">
         <h1 class="bw-page-title">插件商店</h1>
         <p class="bw-page-summary">
-          社区插件由 BiliWorkshop 维护；未审核插件由第三方作者自助发布，未经人工审核。
+          浏览与安装社区或第三方插件，未审核插件安装前需确认权限。
           <template v-if="updateCount > 0">有 {{ updateCount }} 个插件可更新。</template>
         </p>
       </div>
@@ -359,18 +301,17 @@ defineExpose({
         <Input
           v-model:value="search"
           class="bw-search"
-          placeholder="搜索名称、描述、npm 包名或关键词"
+          placeholder="搜索插件名称、作者或描述"
           allow-clear
           spellcheck="false"
           aria-label="搜索商店插件"
         >
           <template #prefix><SearchOutlined /></template>
         </Input>
-        <Tooltip title="自定义镜像">
+        <Tooltip title="网络与镜像设置">
           <Button
             shape="circle"
-            aria-label="自定义镜像"
-            :type="mirrorsOpen ? 'primary' : 'default'"
+            aria-label="网络与镜像设置"
             @click="openMirrors"
           >
             <template #icon><SettingOutlined /></template>
@@ -399,49 +340,17 @@ defineExpose({
       <span class="text-[12px] text-faint">排序：社区置顶 → 最近更新</span>
     </div>
 
-    <div v-if="catalog && loaded" class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-faint">
-      <span><CloudSyncOutlined class="mr-1" />{{ sectionSummary(catalog.sections.registry) }}</span>
-      <span>{{ sectionSummary(catalog.sections.community) }}</span>
-      <span v-if="catalog.sections.community.generatedAt">
-        未审核索引生成于 {{ catalog.sections.community.generatedAt }}
-      </span>
-    </div>
-
     <Alert
-      v-if="hasFallback"
+      v-if="isOfflineFallback"
       class="mt-4"
       type="warning"
       show-icon
-      :title="fallbackDetail || '部分索引源不可用，已回退到备用源'"
+      title="当前无法连接在线商店，显示的是内置离线列表，可稍后刷新或检查网络设置。"
     >
-      <template #icon><ExclamationCircleOutlined /></template>
-      <p class="text-[13px] leading-relaxed">
-        首版只校验 npm tarball 的 sha256：sha256 只能防下载损坏，<strong>不能防止镜像篡改</strong>（索引与哈希来自同一镜像）。
-        索引签名（Ed25519）将在后续版本提供。
-      </p>
+      <template #action>
+        <Button type="link" size="small" @click="openMirrors">网络设置</Button>
+      </template>
     </Alert>
-
-    <div v-if="mirrorsOpen" class="bw-panel mt-4 px-4 py-3">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <p class="text-[14px] font-semibold text-ink">自定义镜像</p>
-          <p class="mt-1 text-[12px] leading-relaxed text-muted">
-            每行一个镜像根地址（https://...，可粘贴 registry.json 的地址）。拉取顺序：GitHub 官方源 → 内置公共镜像 → 自定义镜像 → 内置快照。
-          </p>
-        </div>
-      </div>
-      <Input.TextArea
-        v-model:value="mirrorsDraft"
-        class="mt-3 font-mono"
-        :rows="3"
-        placeholder="https://mirror.example.com/biliworkshop-registry"
-        :disabled="mirrorsSaving"
-      />
-      <div class="mt-3 flex items-center justify-end gap-2">
-        <Button size="small" :disabled="mirrorsSaving" @click="mirrorsOpen = false">取消</Button>
-        <Button size="small" type="primary" :loading="mirrorsSaving" @click="saveMirrors">保存并刷新</Button>
-      </div>
-    </div>
 
     <Alert v-if="error" class="mt-4" type="error" show-icon :title="error" role="alert">
       <template #action>
@@ -477,7 +386,7 @@ defineExpose({
           <div class="mx-auto max-w-[52ch]">
             <div class="text-[16px] font-bold text-ink">商店里还没有插件</div>
             <p class="mt-1.5 text-[14px] leading-relaxed text-muted">
-              当前索引为空或所有索引源都不可用（已回退到内置快照）。你可以先安装本地 zip 插件包，或检查网络后刷新。
+              暂时没有获取到插件列表，可以检查网络后刷新，或直接安装本地 zip 插件包。
             </p>
           </div>
         </template>
@@ -509,14 +418,9 @@ defineExpose({
       </Empty>
     </div>
 
-    <div class="mt-6 flex items-start gap-2 text-[12px] leading-relaxed text-faint">
-      <InfoCircleOutlined class="mt-0.5 shrink-0" />
-      <p>
-        商店插件全部从 npm 公共包安装（npmmirror 优先），安装前校验 sha256 与 manifest。
-        未审核插件安装前需逐条确认权限，默认不自动更新；社区插件随商店刷新自动更新。
-        发现恶意插件请在详情页点「举报」，核实后会加入 Host 内置的本地黑名单。
-      </p>
-    </div>
+    <p class="mt-6 text-[12px] leading-relaxed text-faint">
+      社区插件会自动更新；未审核插件安装或更新前需手动确认权限。如遇问题插件，可在详情页点击「举报」。
+    </p>
 
     <StoreDrawer
       :plugin="selectedPlugin"

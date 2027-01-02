@@ -1,18 +1,28 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { App as AntApp, Button } from 'antdv-next'
-import { CloseOutlined } from '@antdv-next/icons'
+import { CloseOutlined, SyncOutlined } from '@antdv-next/icons'
 import type {
   ManagerBridge,
+  ManagerMirrorsConfig,
   ManagerPlugin,
   ManagerTab,
   ManagerUpdateCheckResult,
+  ManagerUpdateInstallResult,
+  ManagerUpdateProgress,
   ManagerVersions
 } from './bridge'
 import { diffInstalledPlugins, snapshotInstalledPlugins } from './lib/install-diff'
-import { readCustomMirrors } from './lib/store'
+import {
+  isLegacyMirrorsMigrated,
+  markLegacyMirrorsMigrated,
+  readCustomMirrors
+} from './lib/store'
 import {
   describeUpdateState,
+  effectiveFallbackUrl,
+  effectiveUpdateMode,
+  effectiveUpdateSize,
   readIgnoredUpdateVersion,
   shouldPromptUpdate,
   updateErrorResult,
@@ -64,16 +74,35 @@ const updateResult = ref<ManagerUpdateCheckResult | null>(null)
 const updateChecking = ref(false)
 const updateManualCheck = ref(false)
 const updateModalOpen = ref(false)
-const updateOpening = ref(false)
+const updateInstalling = ref(false)
+const updateProgress = ref<ManagerUpdateProgress | null>(null)
+const updateInstallError = ref<ManagerUpdateInstallResult | null>(null)
+const pendingRestart = ref<{ version: string; mode: 'runtime'; aMode: boolean } | null>(null)
+const restartingClient = ref(false)
 const ignoredUpdateVersion = ref<string | null>(readIgnoredUpdateVersion())
+const mirrorsConfig = ref<ManagerMirrorsConfig>({ registryMirrors: [], githubMirrors: [] })
+const savingMirrors = ref(false)
+let unsubscribeProgress: (() => void) | undefined
 
 const currentVersion = computed(() => versions.value?.host || APP_VERSION)
 const updateLatest = computed(() => updateLatestOrNull(updateResult.value))
-const updateBannerVisible = computed(() =>
-  shouldPromptUpdate(updateLatest.value, ignoredUpdateVersion.value)
+const updateInstallMode = computed(() => effectiveUpdateMode(updateResult.value))
+const updateInstallSize = computed(() => effectiveUpdateSize(updateResult.value))
+const updateFallbackUrl = computed(() =>
+  effectiveFallbackUrl(updateResult.value, updateInstallError.value)
+)
+const updateBannerVisible = computed(
+  () =>
+    !pendingRestart.value &&
+    shouldPromptUpdate(updateLatest.value, ignoredUpdateVersion.value)
 )
 const aboutUpdateState = computed(() =>
-  describeUpdateState(updateResult.value, updateChecking.value, updateManualCheck.value)
+  describeUpdateState(
+    updateResult.value,
+    updateChecking.value,
+    updateManualCheck.value,
+    pendingRestart.value?.version
+  )
 )
 
 function onStorePluginsChanged(list: ManagerPlugin[]): void {
@@ -114,16 +143,79 @@ async function loadVersions(): Promise<void> {
   }
 }
 
+async function loadMirrors(): Promise<void> {
+  if (typeof props.bridge.getMirrors !== 'function') return
+  try {
+    let loaded = await props.bridge.getMirrors()
+    if (
+      loaded &&
+      loaded.registryMirrors.length === 0 &&
+      !isLegacyMirrorsMigrated() &&
+      typeof props.bridge.saveMirrors === 'function'
+    ) {
+      const legacy = readCustomMirrors()
+      if (legacy.length > 0) {
+        loaded = await props.bridge.saveMirrors({ registryMirrors: legacy })
+      }
+      markLegacyMirrorsMigrated()
+    }
+    if (loaded) mirrorsConfig.value = loaded
+  } catch {
+    // Mirrors config is best-effort.
+  }
+}
+
+async function saveMirrors(next: ManagerMirrorsConfig): Promise<void> {
+  if (savingMirrors.value) return
+  if (typeof props.bridge.saveMirrors !== 'function') {
+    notify('error', '当前 Host 不支持保存镜像配置')
+    return
+  }
+  savingMirrors.value = true
+  try {
+    const saved = await props.bridge.saveMirrors(next)
+    mirrorsConfig.value = saved
+    markLegacyMirrorsMigrated()
+    notify('success', '已保存镜像设置')
+    storeRef.value?.refresh()
+  } catch (cause) {
+    notify('error', `保存镜像设置失败：${errMessage(cause)}`)
+  } finally {
+    savingMirrors.value = false
+  }
+}
+
+async function loadUpdateInstallState(): Promise<void> {
+  if (typeof props.bridge.getUpdateInstallState !== 'function') return
+  try {
+    const state = await props.bridge.getUpdateInstallState()
+    if (state?.pendingRestart) {
+      pendingRestart.value = state.pendingRestart
+    }
+    if (state?.rollback) {
+      const rb = state.rollback
+      const versionLabel = rb.failedVersion ? ` v${rb.failedVersion}` : ''
+      const restoredLabel = rb.restoredVersion ? ` v${rb.restoredVersion}` : '上一版本'
+      modal.warning({
+        title: '已自动回退插件运行时',
+        content: `上次更新${versionLabel}启动时发生异常，哔哩工坊已自动恢复到${restoredLabel}以保障客户端正常运行。`,
+        okText: '知道了',
+        centered: true
+      })
+      void props.bridge.dismissUpdateRollback?.()
+    }
+  } catch {
+    // Best effort.
+  }
+}
+
 async function checkUpdate(force: boolean): Promise<void> {
   if (updateChecking.value) return
   if (typeof props.bridge.checkUpdate !== 'function') return
   updateManualCheck.value = force
   updateChecking.value = true
   try {
-    const result = await props.bridge.checkUpdate({
-      force,
-      customMirrors: readCustomMirrors()
-    })
+    const result = await props.bridge.checkUpdate({ force })
     updateResult.value = result ?? null
   } catch (cause) {
     updateResult.value = updateErrorResult(currentVersion.value, errMessage(cause))
@@ -133,11 +225,12 @@ async function checkUpdate(force: boolean): Promise<void> {
 }
 
 function openUpdateModal(): void {
-  if (!updateLatest.value) return
+  if (!updateLatest.value && !pendingRestart.value) return
   updateModalOpen.value = true
 }
 
 function closeUpdateModal(): void {
+  if (updateInstalling.value || restartingClient.value) return
   updateModalOpen.value = false
 }
 
@@ -153,9 +246,82 @@ function dismissUpdateBanner(): void {
   if (version) ignoreUpdateVersion(version)
 }
 
-async function downloadUpdate(url: string): Promise<void> {
-  if (updateOpening.value) return
-  updateOpening.value = true
+async function installUpdate(): Promise<void> {
+  if (updateInstalling.value) return
+  if (typeof props.bridge.installUpdate !== 'function') {
+    const fallback = updateFallbackUrl.value
+    if (fallback) await openExternalUrl(fallback)
+    return
+  }
+  updateInstalling.value = true
+  updateInstallError.value = null
+  updateProgress.value = {
+    stage: 'checking',
+    version: updateLatest.value?.version,
+    mode: updateInstallMode.value,
+    percent: 0,
+    message: '正在准备下载更新…'
+  }
+  try {
+    const result = await props.bridge.installUpdate({})
+    if (result.ok) {
+      if (result.stage === 'ready-restart' && result.version) {
+        pendingRestart.value = {
+          version: result.version,
+          mode: 'runtime',
+          aMode: result.aMode === true
+        }
+        notify('success', `新版本 v${result.version} 已准备就绪`)
+      } else if (result.stage === 'launching-installer') {
+        notify('info', '安装包校验通过，即将退出客户端并启动安装器…')
+      }
+      return
+    }
+    if (result.stage === 'cancelled') {
+      notify('info', '已取消更新下载')
+      return
+    }
+    updateInstallError.value = result
+  } catch (cause) {
+    updateInstallError.value = {
+      ok: false,
+      stage: 'error',
+      error: errMessage(cause),
+      fallbackUrl: updateFallbackUrl.value || undefined
+    }
+  } finally {
+    updateInstalling.value = false
+  }
+}
+
+async function cancelUpdateInstall(): Promise<void> {
+  try {
+    await props.bridge.cancelUpdate?.()
+  } catch {
+    // Ignore.
+  }
+}
+
+async function restartClient(): Promise<void> {
+  if (restartingClient.value) return
+  if (typeof props.bridge.restartClient !== 'function') {
+    notify('info', '请手动关闭并重新打开哔哩哔哩客户端')
+    return
+  }
+  restartingClient.value = true
+  try {
+    const result = await props.bridge.restartClient()
+    if (!result?.ok) {
+      notify('info', result?.error || '请手动退出并重新启动客户端')
+      restartingClient.value = false
+    }
+  } catch (cause) {
+    notify('error', `重启客户端失败：${errMessage(cause)}`)
+    restartingClient.value = false
+  }
+}
+
+async function openExternalUrl(url: string): Promise<void> {
   try {
     if (props.bridge.storeOpenExternal) {
       await props.bridge.storeOpenExternal(url)
@@ -164,9 +330,26 @@ async function downloadUpdate(url: string): Promise<void> {
     }
   } catch (cause) {
     notify('error', `打开下载页面失败：${errMessage(cause)}`)
-  } finally {
-    updateOpening.value = false
   }
+}
+
+async function copyDownloadUrl(url: string): Promise<void> {
+  try {
+    await props.bridge.copyText(url)
+    notify('success', '已复制下载链接')
+  } catch (cause) {
+    notify('error', `复制失败：${errMessage(cause)}`)
+  }
+}
+
+async function openMirrorsSettings(): Promise<void> {
+  updateModalOpen.value = false
+  tab.value = 'settings'
+  await nextTick()
+  const shadow = document.getElementById('biliworkshop-manager-host')?.shadowRoot
+  const target =
+    shadow?.getElementById('bw-mirror-settings') || document.getElementById('bw-mirror-settings')
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 async function refresh(showSkeleton = true): Promise<void> {
@@ -345,7 +528,10 @@ watch(tab, (value) => {
     closeDrawer()
     closeSettings()
   }
-  if (value === 'settings' || value === 'about') void loadVersions()
+  if (value === 'settings' || value === 'about') {
+    void loadVersions()
+    if (value === 'settings') void loadMirrors()
+  }
 })
 
 function closeTransientUi(): void {
@@ -354,13 +540,23 @@ function closeTransientUi(): void {
 }
 
 onMounted(() => {
-  void refresh(true)
-  void loadVersions()
-  void checkUpdate(false)
+  if (typeof props.bridge.onUpdateProgress === 'function') {
+    unsubscribeProgress = props.bridge.onUpdateProgress((progress) => {
+      updateProgress.value = progress
+    })
+  }
+  void (async () => {
+    await loadMirrors()
+    await loadUpdateInstallState()
+    void refresh(true)
+    void loadVersions()
+    void checkUpdate(false)
+  })()
   window.addEventListener('biliworkshop:manager-hidden', closeTransientUi)
 })
 
 onBeforeUnmount(() => {
+  unsubscribeProgress?.()
   window.removeEventListener('biliworkshop:manager-hidden', closeTransientUi)
 })
 
@@ -368,6 +564,7 @@ defineExpose({
   refresh: () => {
     void refresh(false)
     void loadVersions()
+    void loadUpdateInstallState()
   }
 })
 </script>
@@ -387,8 +584,27 @@ defineExpose({
       @close="closePanel"
     />
 
+    <div v-if="pendingRestart" class="bw-update-banner bw-rise" role="status">
+      <span class="bw-update-banner-dot is-ready" aria-hidden="true"></span>
+      <span class="bw-update-banner-text">
+        新版本 <strong class="tabular-nums">v{{ pendingRestart.version }}</strong> 已就绪，重启哔哩哔哩客户端即可生效
+      </span>
+      <span class="flex-1"></span>
+      <Button
+        v-if="!pendingRestart.aMode"
+        type="primary"
+        size="small"
+        :loading="restartingClient"
+        @click="restartClient"
+      >
+        <template #icon><SyncOutlined /></template>
+        立即重启
+      </Button>
+      <Button v-else type="primary" size="small" @click="openUpdateModal">查看说明</Button>
+    </div>
+
     <div
-      v-if="updateBannerVisible && updateLatest"
+      v-else-if="updateBannerVisible && updateLatest"
       class="bw-update-banner bw-rise"
       role="status"
     >
@@ -429,15 +645,19 @@ defineExpose({
         ref="storeRef"
         :bridge="bridge"
         @plugins-changed="onStorePluginsChanged"
+        @open-mirrors="openMirrorsSettings"
       />
       <SettingsView
         v-else-if="tab === 'settings'"
         :versions="versions"
         :paths="paths"
         :loading-versions="loadingVersions"
+        :mirrors="mirrorsConfig"
+        :saving-mirrors="savingMirrors"
         @open-data="openData"
         @open-logs="openLogs"
         @copy="copyPath"
+        @save-mirrors="saveMirrors"
       />
       <AboutView
         v-else
@@ -445,8 +665,11 @@ defineExpose({
         :current-version="currentVersion"
         :update-state="aboutUpdateState"
         :update-checking="updateChecking"
+        :pending-restart="pendingRestart"
+        :restarting="restartingClient"
         @check-update="checkUpdate(true)"
         @view-update="openUpdateModal"
+        @restart="restartClient"
       />
     </main>
 
@@ -471,10 +694,23 @@ defineExpose({
       :open="updateModalOpen"
       :latest="updateLatest"
       :current-version="currentVersion"
-      :busy="updateOpening"
+      :install-mode="updateInstallMode"
+      :install-size="updateInstallSize"
+      :install-reason="updateResult?.installReason"
+      :installing="updateInstalling"
+      :progress="updateProgress"
+      :install-error="updateInstallError"
+      :pending-restart="pendingRestart"
+      :restarting="restartingClient"
+      :fallback-url="updateFallbackUrl"
       @close="closeUpdateModal"
-      @download="downloadUpdate"
+      @install="installUpdate"
+      @cancel-install="cancelUpdateInstall"
+      @restart="restartClient"
       @ignore="ignoreUpdateVersion"
+      @open-mirrors="openMirrorsSettings"
+      @open-external="openExternalUrl"
+      @copy-url="copyDownloadUrl"
     />
   </div>
 </template>

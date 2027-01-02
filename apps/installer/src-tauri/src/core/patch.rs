@@ -1,6 +1,7 @@
 use crate::core::asar::{self, append_suffix};
 use crate::core::bootstrap::{
-    build_prepend_snippet, write_runtime_files, BOOTSTRAP_MARKER, BOOTSTRAP_VERSION,
+    build_prepend_snippet, newer_installed_runtime, write_runtime_files, BOOTSTRAP_MARKER,
+    BOOTSTRAP_VERSION,
 };
 use crate::core::client::resolve_client;
 use crate::core::hash::sha256_file;
@@ -125,9 +126,13 @@ fn install_runtime_files(logger: &Logger) -> Result<(), String> {
     ensure_runtime_dirs().and_then(|_| write_runtime_files(logger))
 }
 
-fn mark_runtime_current(entry: &mut ClientState) {
+fn mark_runtime_current(entry: &mut ClientState, preserved_runtime: Option<&str>) {
     entry.bootstrap_version = BOOTSTRAP_VERSION.to_string();
-    entry.runtime_version = Some(BOOTSTRAP_VERSION.to_string());
+    entry.runtime_version = Some(
+        preserved_runtime
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| BOOTSTRAP_VERSION.to_string()),
+    );
 }
 
 /// Failure result for callers that already hold the status inputs, avoiding a re-hash.
@@ -228,11 +233,6 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
         return fail_action(&client.client_dir, logger, "客户端正在运行，请先完全退出后再安装");
     }
 
-    if let Err(error) = install_runtime_files(logger) {
-        logger.error(format!("写入运行时文件失败：{error}"));
-        return fail_action(&client.client_dir, logger, format!("写入运行时文件失败：{error}"));
-    }
-
     let asar_path = PathBuf::from(&client.asar_path);
     let current_hash = match sha256_file(&asar_path) {
         Ok(hash) => hash,
@@ -244,15 +244,29 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
     let patched = is_patched(&asar_path);
     let entry = get_client_state(&client.client_dir);
 
+    let preserved_runtime =
+        newer_installed_runtime(entry.as_ref().and_then(|item| item.runtime_version.as_deref()));
+    if let Some(newer_ver) = &preserved_runtime {
+        logger.info(format!(
+            "检测到本机运行时 v{newer_ver} 高于安装器内置 v{BOOTSTRAP_VERSION}，保留现有运行时文件"
+        ));
+    } else if let Err(error) = install_runtime_files(logger) {
+        logger.error(format!("写入运行时文件失败：{error}"));
+        return fail_action(&client.client_dir, logger, format!("写入运行时文件失败：{error}"));
+    }
+
     if patched {
         if let Some(existing) = &entry {
             if existing.patched_hash == current_hash {
-                // Runtime files were refreshed above, so record the current runtime version.
-                if existing.runtime_version.as_deref() != Some(BOOTSTRAP_VERSION)
+                // Runtime files were refreshed (or preserved if newer) above.
+                let target_runtime = preserved_runtime
+                    .as_deref()
+                    .unwrap_or(BOOTSTRAP_VERSION);
+                if existing.runtime_version.as_deref() != Some(target_runtime)
                     || existing.bootstrap_version != BOOTSTRAP_VERSION
                 {
                     let mut updated = existing.clone();
-                    mark_runtime_current(&mut updated);
+                    mark_runtime_current(&mut updated, preserved_runtime.as_deref());
                     if let Err(error) = set_client_state(updated) {
                         logger.warn(format!("更新安装记录失败：{error}"));
                     }
@@ -341,7 +355,11 @@ pub fn patch_client(input: &str, logger: &Logger) -> ClientActionResult {
             base_version: client.base_version.clone(),
             effective_version: client.effective_version.clone(),
             bootstrap_version: BOOTSTRAP_VERSION.to_string(),
-            runtime_version: Some(BOOTSTRAP_VERSION.to_string()),
+            runtime_version: Some(
+                preserved_runtime
+                    .clone()
+                    .unwrap_or_else(|| BOOTSTRAP_VERSION.to_string()),
+            ),
             installed_at: now_iso(),
         };
         set_client_state(state)?;
@@ -540,6 +558,22 @@ pub fn refresh_runtime(input: &str, logger: &Logger) -> ClientActionResult {
         );
     }
 
+    if let Some(newer_ver) = newer_installed_runtime(entry.runtime_version.as_deref()) {
+        if entry.runtime_version.as_deref() != Some(newer_ver.as_str()) {
+            entry.runtime_version = Some(newer_ver.clone());
+            let _ = set_client_state(entry.clone());
+        }
+        let message = format!(
+            "本机运行时 v{newer_ver} 已高于安装器内置版本 v{BOOTSTRAP_VERSION}，无需降级覆盖"
+        );
+        logger.info(&message);
+        return ClientActionResult {
+            ok: true,
+            status: Some(build_status(&client, false, &current_hash, patched, Some(&entry))),
+            message,
+        };
+    }
+
     logger.info(format!("更新运行时文件到 v{BOOTSTRAP_VERSION}…"));
     if let Err(error) = install_runtime_files(logger) {
         logger.error(format!("写入运行时文件失败：{error}"));
@@ -552,7 +586,7 @@ pub fn refresh_runtime(input: &str, logger: &Logger) -> ClientActionResult {
         );
     }
 
-    mark_runtime_current(&mut entry);
+    mark_runtime_current(&mut entry, None);
     if let Err(error) = set_client_state(entry.clone()) {
         logger.error(format!("写入安装记录失败：{error}"));
         return fail_with_status(

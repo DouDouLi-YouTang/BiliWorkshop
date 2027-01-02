@@ -120,8 +120,8 @@ npm run pack
 推送 tag `vX.Y.Z` 后：
 
 1. 校验 tag 等于 `v` + 根 `package.json` 的 `version`，不一致直接失败；
-2. 构建安装器与 NSIS 安装包，创建 GitHub Release（Release 正文由 `--generate-notes` 生成）；
-3. 读取 Release 正文作为更新说明，计算安装包 `sha256` 与大小，用 `scripts/release-latest-json.mjs` 生成 `latest.json` 并写入 `biliworkshop-registry` 仓库（需要仓库 secret `REGISTRY_TOKEN`）：
+2. 构建安装器与 NSIS 安装包，并通过 `scripts/package-runtime.mjs` 打包轻量运行时压缩包（`biliworkshop-runtime-<版本>.zip`），创建 GitHub Release（Release 正文由 `--generate-notes` 生成）；
+3. 读取 Release 正文作为更新说明，计算安装包与运行时包各自的 `sha256` 与大小，用 `scripts/release-latest-json.mjs` 生成 `latest.json` 并写入 `biliworkshop-registry` 仓库（需要仓库 secret `REGISTRY_TOKEN`），同时触发 jsDelivr 缓存刷新：
 
 ```json
 {
@@ -130,28 +130,35 @@ npm run pack
   "tag": "v0.1.0",
   "publishedAt": "2027-01-01T08:00:00.000Z",
   "notes": "GitHub Release 正文（最多 20000 字符）",
-  "downloadUrl": "https://github.com/<owner>/BiliWorkshop/releases/download/v0.1.0/BiliWorkshop-Setup-0.1.0.exe",
+  "downloadUrl": "https://github.com/<owner>/BiliWorkshop/releases/download/v0.1.0/BiliWorkshop_0.1.0_x64-setup.exe",
   "sha256": "<64 位十六进制>",
-  "size": 12345678
+  "size": 12345678,
+  "runtime": {
+    "url": "https://github.com/<owner>/BiliWorkshop/releases/download/v0.1.0/biliworkshop-runtime-0.1.0.zip",
+    "sha256": "<64 位十六进制>",
+    "size": 1378997,
+    "minBootstrapVersion": "0.2.0"
+  }
 }
 ```
 
-4. registry 仓库的 `update-community.yml` 会在 `latest.json` 更新时重新组装 GitHub Pages 站点，把 `latest.json` 一并复制到 `site/`。
+4. registry 仓库的 `update-community.yml` 会在 `latest.json` 更新时重新组装 GitHub Pages 站点，把 `latest.json` 一并复制到 `site/` 并刷新 jsDelivr 缓存。
 
 `latest.json` 只有当前最新一份，不保留历史列表。
 
-### 7.3 客户端检查更新
+### 7.3 客户端检查与站内更新
 
-- Host 提供 IPC `biliworkshop:update:check`（参数 `force`、`customMirrors`）：按商店索引同一回退链（GitHub Pages → raw → jsDelivr 等内置镜像 → 自定义镜像）拉取 `latest.json`，校验 `schemaVersion`/`version`/`tag`/`sha256`/`size`/`downloadUrl` 后与当前版本比较；
+- Host 提供 IPC `biliworkshop:update:check`（参数 `force`、`customMirrors`）：按镜像优先回退链（自定义镜像 → jsDelivr 等内置镜像 → GitHub Pages → raw）拉取 `latest.json`，校验格式与兼容性后与当前版本比较，并返回更新模式（`runtime` 或 `installer`）；
 - 自动检查（打开插件市场时）24 小时节流：缓存位于 `%APPDATA%\BiliWorkshop\cache\update.json`（`checkedAt` + `latest`），缓存新鲜时不再联网；手动检查 `force: true` 绕过缓存并回写；网络失败时自动检查静默，若存在旧缓存则返回旧缓存并附带错误信息；
-- 管理器：发现新版本时顶部显示提示条「发现新版本 vX.Y.Z · 查看更新」，点击打开更新弹窗（版本、发布日期、更新内容、前往下载、忽略此版本）；忽略的版本记录在管理器 `localStorage`，同一版本不再提示，直到出现更新的版本；
-- 关于页提供“检查更新”按钮（强制刷新），并显示“正在检查更新 / 发现新版本 / 当前已是最新版本 / 检查更新失败”等状态；
-- 下载按钮通过 Host 的 `storeOpenExternal` 打开 GitHub Releases 链接（`github.com` 已在外部链接白名单内），不自动下载或执行安装包。
+- 管理器：发现新版本时顶部显示提示条「发现新版本 vX.Y.Z · 查看更新」，点击打开更新弹窗（版本、更新方式、发布日期、更新内容、立即更新、忽略此版本）；点击「立即更新」后由 Host（`biliworkshop:update:install`）按「自定义 GitHub 镜像 → 内置公共 GitHub 镜像 → GitHub 官方直连」顺序下载并强制校验 `sha256`：
+  - **运行时模式**：校验并解压验证 `runtime-manifest.json` 后暂存到 `cache\runtime-pending\`，由 `bootstrap.js` 在下次启动前自动备份上一版到 `cache\runtime-backup\` 并原子切换（若新版本启动加载抛错则自动回退旧版）；管理器弹窗与横幅提示重启客户端生效并提供「立即重启」；
+  - **安装器模式**：当 `requiresInstaller: true` 或本机引导版本低于 `runtime.minBootstrapVersion` 时，通过镜像下载完整 `.exe` 安装包并校验 `sha256` 后自动退出客户端并拉起安装器；
+- 常规流程不打开浏览器；仅在所有镜像与直连均下载失败（非 `sha256` 不匹配）时，报错区提供浏览器下载与复制链接兜底；
+- 「设置 → 网络与镜像」统一维护索引仓库镜像与 GitHub 下载加速镜像（持久化于 `config\mirrors.json`）。
 
 ### 7.4 安装器运行时刷新
 
 升级安装器后无需重新打补丁即可更新运行时文件：
 
-- `state.json` 的客户端记录新增 `runtime_version` 字段（旧记录缺失该字段视为未知/过期）；`patch_client` 与 `refresh_runtime` 会写入当前 `BOOTSTRAP_VERSION`；
-- `status` 返回 `runtimeVersion` 与 `embeddedVersion`（安装器内置运行时版本）；当状态为 `patched` 且两者不一致时，安装器状态面板提示“运行时需要更新”并显示“更新运行时”按钮（客户端运行中时禁用）；
-- “更新运行时”只重写 `%APPDATA%\BiliWorkshop\host`、`preload` 下的运行时文件并更新 `state.json`，不改动 `app.asar`、不重新备份；若补丁状态与安装记录不一致则拒绝并提示重新安装补丁。
+- `state.json` 的客户端记录记录 `runtime_version`（旧记录缺失该字段视为未知/过期），运行时更新也会同步写入 `host\runtime.json` 与 `state.json`；
+- `status` 返回 `runtimeVersion` 与 `embeddedVersion`（安装器内置运行时版本）；使用 semver 比较，仅当本机版本低于 `embeddedVersion` 且客户端未运行时界面提示“运行时需要更新”并显示“更新运行时”按钮；若本机已通过站内更新升至高于安装器内置的版本，安装器打补丁、刷新运行时和 A 模式启动都会保留现有较新运行时，不降级覆盖。

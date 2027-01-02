@@ -44,7 +44,7 @@ const disabled = computed(
 const disabledReason = computed(() => {
   if (!props.plugin) return ''
   if (props.plugin.blacklisted) return props.plugin.blacklistReason || '已被列入本地黑名单'
-  if (!props.plugin.compatible) return props.plugin.incompatibleReason || '与当前 Host 不兼容'
+  if (!props.plugin.compatible) return props.plugin.incompatibleReason || '暂不兼容当前版本'
   return ''
 })
 const isInstalled = computed(() => Boolean(props.plugin?.installedVersion))
@@ -175,15 +175,6 @@ const npmUrl = computed(() => {
           <DescriptionsItem label="插件 ID">
             <span class="break-all font-mono">{{ plugin.id }}</span>
           </DescriptionsItem>
-          <DescriptionsItem label="npm 包">
-            <span class="break-all font-mono">{{ plugin.npmPackage }}</span>
-          </DescriptionsItem>
-          <DescriptionsItem label="apiVersion">
-            <span class="font-mono">{{ plugin.apiVersion ?? '未声明' }}</span>
-            <span class="ml-2 text-[12px] text-faint">
-              Host {{ hostVersion }} 支持 {{ supportedApiVersions.join('、') || '—' }}
-            </span>
-          </DescriptionsItem>
           <DescriptionsItem label="来源仓库">
             <Button
               v-if="repoUrl"
@@ -196,9 +187,6 @@ const npmUrl = computed(() => {
               <span class="break-all font-mono text-[13px]">{{ plugin.repository }}</span>
             </Button>
             <span v-else class="text-muted">未提供</span>
-          </DescriptionsItem>
-          <DescriptionsItem label="sha256">
-            <span class="break-all font-mono text-[12px]">{{ plugin.sha256 }}</span>
           </DescriptionsItem>
           <DescriptionsItem v-if="plugin.keywords.length" label="关键词">
             <div class="flex flex-wrap gap-1.5">

@@ -1,4 +1,8 @@
-import type { ManagerUpdateCheckResult, ManagerUpdateLatest } from '../bridge'
+import type {
+  ManagerUpdateCheckResult,
+  ManagerUpdateInstallResult,
+  ManagerUpdateLatest
+} from '../bridge'
 
 export const UPDATE_IGNORED_KEY = 'biliworkshop.manager.update.ignoredVersion'
 
@@ -62,6 +66,57 @@ export function formatUpdateSize(bytes: number | null | undefined): string {
   return `${bytes} B`
 }
 
+export function formatProgressBytes(
+  loaded: number | null | undefined,
+  total: number | null | undefined
+): string {
+  const loadedText = formatUpdateSize(loaded)
+  const totalText = formatUpdateSize(total)
+  if (loadedText && totalText) return `${loadedText} / ${totalText}`
+  if (loadedText) return loadedText
+  if (totalText) return `共 ${totalText}`
+  return ''
+}
+
+export function effectiveUpdateMode(
+  result: ManagerUpdateCheckResult | null | undefined
+): 'runtime' | 'installer' {
+  if (result?.installMode === 'runtime' || result?.installMode === 'installer') {
+    return result.installMode
+  }
+  const latest = result?.latest
+  if (latest && !latest.requiresInstaller && latest.runtime) {
+    return 'runtime'
+  }
+  return 'installer'
+}
+
+export function effectiveUpdateSize(result: ManagerUpdateCheckResult | null | undefined): number {
+  if (typeof result?.installSize === 'number' && result.installSize > 0) {
+    return result.installSize
+  }
+  const latest = result?.latest
+  if (!latest) return 0
+  if (effectiveUpdateMode(result) === 'runtime' && latest.runtime?.size) {
+    return latest.runtime.size
+  }
+  return latest.size
+}
+
+export function effectiveFallbackUrl(
+  result: ManagerUpdateCheckResult | null | undefined,
+  installResult: ManagerUpdateInstallResult | null | undefined
+): string {
+  if (installResult?.sha256Mismatch) return ''
+  if (installResult?.fallbackUrl) return installResult.fallbackUrl
+  const latest = result?.latest
+  if (!latest) return ''
+  if (effectiveUpdateMode(result) === 'runtime' && latest.runtime?.url) {
+    return latest.runtime.url
+  }
+  return latest.downloadUrl
+}
+
 export interface AboutUpdateState {
   tone: 'info' | 'success' | 'warning' | 'error'
   text: string
@@ -75,8 +130,16 @@ export interface AboutUpdateState {
 export function describeUpdateState(
   result: ManagerUpdateCheckResult | null | undefined,
   checking: boolean,
-  showError: boolean
+  showError: boolean,
+  pendingRestartVersion?: string | null
 ): AboutUpdateState | null {
+  if (pendingRestartVersion) {
+    return {
+      tone: 'success',
+      text: `新版本 v${pendingRestartVersion} 已就绪，重启客户端生效`,
+      canView: true
+    }
+  }
   if (checking) return { tone: 'info', text: '正在检查更新…', canView: false }
   if (!result) return null
   if (result.status === 'update-available' && result.latest) {

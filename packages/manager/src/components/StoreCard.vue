@@ -29,7 +29,7 @@ const hiddenPerms = computed(() => Math.max(0, permList.value.length - visiblePe
 const disabled = computed(() => !props.plugin.compatible || props.plugin.blacklisted)
 const disabledReason = computed(() => {
   if (props.plugin.blacklisted) return props.plugin.blacklistReason || '已被列入本地黑名单'
-  if (!props.plugin.compatible) return props.plugin.incompatibleReason || '与当前 Host 不兼容'
+  if (!props.plugin.compatible) return props.plugin.incompatibleReason || '暂不兼容当前版本'
   return ''
 })
 const isInstalled = computed(() => Boolean(props.plugin.installedVersion))
@@ -101,9 +101,7 @@ function onKeydown(event: KeyboardEvent): void {
       </div>
     </Tooltip>
 
-    <div class="bw-plugin-footer" @click.stop>
-      <span class="bw-store-npm font-mono" :title="plugin.npmPackage">{{ plugin.npmPackage }}</span>
-
+    <div class="bw-plugin-footer !justify-end" @click.stop>
       <div class="flex shrink-0 items-center gap-0.5">
         <Button
           v-if="canInstall"

@@ -154,26 +154,18 @@ function cancel(): void {
           <div class="bw-store-kv">
             <span>旧版本</span><code>v{{ preview.previousVersion || '未知' }}</code>
           </div>
-          <div class="bw-store-kv">
+          <div v-if="preview.repository" class="bw-store-kv">
             <span>来源仓库</span>
-            <code class="break-all">{{ preview.repository || '未提供' }}</code>
-          </div>
-          <div class="bw-store-kv">
-            <span>sha256</span>
-            <code class="break-all">{{ preview.sha256 }}</code>
-          </div>
-          <div v-if="preview.previousSha256" class="bw-store-kv">
-            <span>旧 sha256</span>
-            <code class="break-all">{{ preview.previousSha256 }}</code>
+            <code class="break-all">{{ preview.repository }}</code>
           </div>
         </div>
       </section>
 
-      <p v-if="repoUrl" class="mt-3 text-[12px] leading-relaxed text-faint">
+      <p v-if="repoUrl && !isUpdate" class="mt-3 text-[12px] leading-relaxed text-faint">
         开源仓库：<span class="break-all font-mono">{{ repoUrl }}</span>
       </p>
       <p class="mt-2 text-[12px] leading-relaxed text-faint">
-        安装包来自 npm 公共镜像（npmmirror 优先），已校验 sha256。sha256 只能防止下载损坏，不能防止镜像篡改。
+        安装前已自动校验文件完整性。
       </p>
     </template>
 

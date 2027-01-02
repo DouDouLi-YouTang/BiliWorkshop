@@ -9,6 +9,10 @@ declare namespace Electron {
 }
 
 declare module 'electron' {
+  export const app: {
+    exit?(exitCode?: number): void
+  }
+
   export const dialog: {
     showOpenDialog(options: {
       title?: string

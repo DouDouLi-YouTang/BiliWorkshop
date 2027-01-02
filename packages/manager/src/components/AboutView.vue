@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Button, Card, Descriptions, DescriptionsItem } from 'antdv-next'
-import { CloudDownloadOutlined, ReloadOutlined } from '@antdv-next/icons'
+import { CloudDownloadOutlined, ReloadOutlined, SyncOutlined } from '@antdv-next/icons'
 import type { ManagerVersions } from '../bridge'
 import type { AboutUpdateState } from '../lib/update'
 import { APP_VERSION } from '../lib/version'
@@ -11,11 +11,14 @@ const props = defineProps<{
   currentVersion: string
   updateState: AboutUpdateState | null
   updateChecking: boolean
+  pendingRestart?: { version: string; mode: 'runtime'; aMode: boolean } | null
+  restarting?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'check-update'): void
   (event: 'view-update'): void
+  (event: 'restart'): void
 }>()
 
 const stateClass = computed(() => {
@@ -111,12 +114,21 @@ const stateClass = computed(() => {
             </template>
           </p>
           <p class="mt-3 text-[12px] leading-relaxed text-faint">
-            打开插件市场时每天自动检查一次 GitHub Releases 上的新版本，也可以手动检查。
+            打开插件市场时每天自动检查一次新版本，也可手动检查并直接在客户端内更新。
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <Button
-            v-if="updateState?.canView"
+            v-if="pendingRestart && !pendingRestart.aMode"
+            type="primary"
+            :loading="restarting"
+            @click="emit('restart')"
+          >
+            <template #icon><SyncOutlined /></template>
+            立即重启客户端
+          </Button>
+          <Button
+            v-else-if="updateState?.canView"
             type="primary"
             @click="emit('view-update')"
           >

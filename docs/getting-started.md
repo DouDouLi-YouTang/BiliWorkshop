@@ -126,8 +126,8 @@ A 模式（启动器 + `--inspect`）为实验性，不作为生产保证；B �
 ## 版本号与检查更新
 
 - 发行版本号以根 `package.json` 的 `version` 为唯一来源；Host、Preload、管理器在构建时注入该版本号，安装器的 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 与插件 `manifest.json` 的 `minHost` 由 `npm run set-version -- <版本>` 同步，`npm run check:versions` 在 CI 中校验一致性。
-- 发版：把根版本号设为 `X.Y.Z` 并打 tag `vX.Y.Z` 推送，`.github/workflows/build-client.yml` 会校验 tag 与版本号一致，构建安装包并创建 GitHub Release，同时把 `latest.json`（版本、发布日期、Release 正文、下载地址、sha256、大小）写入 `biliworkshop-registry` 仓库并发布到 GitHub Pages。
-- 客户端检查更新：打开插件市场时 Host 自动检查（`biliworkshop:update:check`，24 小时内复用 `cache\update.json`），按商店索引同一回退链拉取 `latest.json`；发现新版本时管理器顶部显示提示条，点击“查看更新”可看到版本、发布日期、更新内容并前往 GitHub Releases 下载，也可“忽略此版本”（新版本出现前不再提示）。关于页提供手动“检查更新”按钮，会绕过缓存强制刷新。
+- 发版：把根版本号设为 `X.Y.Z` 并打 tag `vX.Y.Z` 推送，`.github/workflows/build-client.yml` 会校验 tag 与版本号一致，构建安装包与轻量运行时压缩包（`biliworkshop-runtime-<版本>.zip`）并创建 GitHub Release，同时把 `latest.json`（包含安装包与运行时包的地址、`sha256`、大小、最低引导版本及发布说明）写入 `biliworkshop-registry` 仓库并刷新 CDN 缓存。
+- 客户端检查与站内更新：打开插件市场时 Host 自动检查（`biliworkshop:update:check`，24 小时内复用 `cache\update.json`），优先通过镜像拉取 `latest.json`；发现新版本时管理器顶部显示提示条，点击“查看更新”后可直接点击“立即更新”，由 Host 优先通过 GitHub 镜像站下载更新包并校验 `sha256`（自定义镜像在「设置 → 网络与镜像」配置）。平时仅更新运行时并在提示重启客户端后生效，极少数引导入口变动的大版本才会下载并自动拉起完整安装包。关于页也提供手动“检查更新”按钮，会绕过缓存强制刷新。
 
 ## 自动化校验
 

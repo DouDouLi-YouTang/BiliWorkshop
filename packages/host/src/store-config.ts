@@ -1,9 +1,6 @@
-// Static registry / npm / report configuration for the plugin store.
-// Kept free of Electron imports so URL building and validation can be tested.
-//
-// NOTE: the independent registry repository has not been published yet.
-// Update the owner/repo constants below when it is created; the rest of the
-// fallback chain is derived from them.
+// Static registry / npm / GitHub mirror / report configuration for the plugin store
+// and in-app updater. Kept free of Electron imports so URL building and validation
+// can be tested in isolation.
 
 export const REGISTRY_REPO_OWNER = 'DouDouLi-YouTang'
 export const REGISTRY_REPO_NAME = 'biliworkshop-registry'
@@ -16,13 +13,23 @@ export const OFFICIAL_PAGES_BASE = `https://${REGISTRY_REPO_OWNER.toLowerCase()}
 export const OFFICIAL_RAW_BASE = `https://raw.githubusercontent.com/${REGISTRY_REPO_OWNER}/${REGISTRY_REPO_NAME}/${REGISTRY_REPO_BRANCH}`
 
 /**
- * Built-in public GitHub mirrors (tried in order after the official source).
+ * Built-in public GitHub mirrors (tried before official sources).
  * jsDelivr serves the same GitHub repository through several public edges.
  */
 export const BUILTIN_MIRROR_BASES: readonly string[] = [
   `https://cdn.jsdelivr.net/gh/${REGISTRY_REPO_OWNER}/${REGISTRY_REPO_NAME}@${REGISTRY_REPO_BRANCH}`,
   `https://fastly.jsdelivr.net/gh/${REGISTRY_REPO_OWNER}/${REGISTRY_REPO_NAME}@${REGISTRY_REPO_BRANCH}`,
   `https://gcore.jsdelivr.net/gh/${REGISTRY_REPO_OWNER}/${REGISTRY_REPO_NAME}@${REGISTRY_REPO_BRANCH}`
+]
+
+/**
+ * Built-in public GitHub Release file proxy mirrors (tried in order before
+ * falling back to official github.com).
+ */
+export const BUILTIN_GITHUB_DOWNLOAD_MIRRORS: readonly string[] = [
+  'https://wget.la',
+  'https://gh-proxy.com',
+  'https://ghproxy.net'
 ]
 
 /** npm registries in priority order (npmmirror first, official npm fallback). */
@@ -58,6 +65,16 @@ export interface RegistrySourceCandidate {
   baseUrl: string
 }
 
+export type GithubDownloadSourceKind = 'custom-mirror' | 'builtin-mirror' | 'official-github'
+
+export interface GithubDownloadCandidate {
+  kind: GithubDownloadSourceKind
+  id: string
+  label: string
+  mirrorBase?: string
+  url: string
+}
+
 export function sourceKindLabel(kind: RegistrySourceKind): string {
   switch (kind) {
     case 'official-pages':
@@ -79,7 +96,7 @@ function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
- * Normalizes a user-supplied mirror base URL. Accepts `https://` URLs and
+ * Normalizes a user-supplied registry mirror base URL. Accepts `https://` URLs and
  * `http://` for loopback hosts only (local testing); strips a pasted
  * `registry.json` / `community.json` / `latest.json` suffix and trailing slashes.
  */
@@ -104,7 +121,7 @@ export function normalizeMirrorBase(raw: unknown): string | undefined {
   return normalized || undefined
 }
 
-/** Validates and deduplicates user custom mirror URLs, preserving order. */
+/** Validates and deduplicates user custom registry mirror URLs, preserving order. */
 export function normalizeCustomMirrors(input: unknown): string[] {
   if (!Array.isArray(input)) return []
   const result: string[] = []
@@ -117,18 +134,131 @@ export function normalizeCustomMirrors(input: unknown): string[] {
   return result
 }
 
-/** Returns the source candidates in pull order: official → built-in → custom. */
+/**
+ * Normalizes a user-supplied GitHub Release download mirror prefix or template.
+ * Supports:
+ * - Prefix style: `https://ghfast.top` or `https://mirror.example.com/gh`
+ * - Template style: `https://mirror.example.com/proxy?url={url}` or `{rawUrl}`
+ */
+export function normalizeGithubMirror(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const text = raw.trim()
+  if (!text || text.length > 2048) return undefined
+  const hasTemplate = text.includes('{url}') || text.includes('{rawUrl}')
+  const probeText = hasTemplate
+    ? text.replace(/\{(?:url|rawUrl)\}/g, 'https://github.com/example/repo')
+    : text
+  let url: URL
+  try {
+    url = new URL(probeText)
+  } catch {
+    return undefined
+  }
+  if (url.username || url.password) return undefined
+  if (!hasTemplate && (url.search || url.hash)) return undefined
+  const https = url.protocol === 'https:'
+  const loopbackHttp = url.protocol === 'http:' && isLoopbackHostname(url.hostname)
+  if (!https && !loopbackHttp) return undefined
+  if (!url.hostname) return undefined
+  return hasTemplate ? text : text.replace(/\/+$/, '')
+}
+
+/** Validates and deduplicates user custom GitHub download mirrors, preserving order. */
+export function normalizeCustomGithubMirrors(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  const result: string[] = []
+  for (const item of input) {
+    const normalized = normalizeGithubMirror(item)
+    if (!normalized) continue
+    if (!result.includes(normalized)) result.push(normalized)
+    if (result.length >= MAX_CUSTOM_MIRRORS) break
+  }
+  return result
+}
+
+/** Builds a mirrored download URL from a normalized GitHub download mirror. */
+export function buildGithubDownloadUrl(mirror: string, githubUrl: string): string {
+  if (mirror.includes('{url}')) {
+    return mirror.replaceAll('{url}', encodeURIComponent(githubUrl))
+  }
+  if (mirror.includes('{rawUrl}')) {
+    return mirror.replaceAll('{rawUrl}', githubUrl)
+  }
+  return `${mirror.replace(/\/+$/, '')}/${githubUrl}`
+}
+
+function mirrorHostLabel(mirror: string): string {
+  try {
+    return new URL(mirror.replace(/\{(?:url|rawUrl)\}/g, 'https://github.com')).hostname
+  } catch {
+    return mirror
+  }
+}
+
+/**
+ * Returns registry source candidates in mirror-first order:
+ * custom mirrors → built-in mirrors (jsDelivr) → official Pages → official raw.
+ */
 export function registrySourceCandidates(customMirrors: readonly string[]): RegistrySourceCandidate[] {
-  const candidates: RegistrySourceCandidate[] = [
-    { kind: 'official-pages', id: 'github-pages', baseUrl: OFFICIAL_PAGES_BASE },
-    { kind: 'official-raw', id: 'github-raw', baseUrl: OFFICIAL_RAW_BASE }
-  ]
-  BUILTIN_MIRROR_BASES.forEach((baseUrl, index) => {
-    candidates.push({ kind: 'builtin-mirror', id: `builtin-mirror-${index + 1}`, baseUrl })
-  })
+  const candidates: RegistrySourceCandidate[] = []
   customMirrors.forEach((baseUrl, index) => {
     candidates.push({ kind: 'custom-mirror', id: `custom-mirror-${index + 1}`, baseUrl })
   })
+  BUILTIN_MIRROR_BASES.forEach((baseUrl, index) => {
+    candidates.push({ kind: 'builtin-mirror', id: `builtin-mirror-${index + 1}`, baseUrl })
+  })
+  candidates.push(
+    { kind: 'official-pages', id: 'github-pages', baseUrl: OFFICIAL_PAGES_BASE },
+    { kind: 'official-raw', id: 'github-raw', baseUrl: OFFICIAL_RAW_BASE }
+  )
+  return candidates
+}
+
+/**
+ * Returns GitHub Release download candidates in mirror-first order:
+ * user custom GitHub mirrors → built-in GitHub proxy mirrors → official github.com.
+ */
+export function githubDownloadCandidates(
+  githubUrl: string,
+  customGithubMirrors: readonly string[] = []
+): GithubDownloadCandidate[] {
+  const candidates: GithubDownloadCandidate[] = []
+  const seenUrls = new Set<string>()
+  const pushUnique = (candidate: GithubDownloadCandidate): void => {
+    if (seenUrls.has(candidate.url)) return
+    seenUrls.add(candidate.url)
+    candidates.push(candidate)
+  }
+
+  customGithubMirrors.forEach((mirror, index) => {
+    const normalized = normalizeGithubMirror(mirror)
+    if (!normalized) return
+    pushUnique({
+      kind: 'custom-mirror',
+      id: `custom-github-mirror-${index + 1}`,
+      label: `自定义镜像（${mirrorHostLabel(normalized)}）`,
+      mirrorBase: normalized,
+      url: buildGithubDownloadUrl(normalized, githubUrl)
+    })
+  })
+
+  BUILTIN_GITHUB_DOWNLOAD_MIRRORS.forEach((mirror, index) => {
+    pushUnique({
+      kind: 'builtin-mirror',
+      id: `builtin-github-mirror-${index + 1}`,
+      label: `镜像站（${mirrorHostLabel(mirror)}）`,
+      mirrorBase: mirror,
+      url: buildGithubDownloadUrl(mirror, githubUrl)
+    })
+  })
+
+  pushUnique({
+    kind: 'official-github',
+    id: 'github-official',
+    label: 'GitHub 官方直连',
+    url: githubUrl
+  })
+
   return candidates
 }
 

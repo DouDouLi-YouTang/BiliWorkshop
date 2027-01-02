@@ -5,7 +5,8 @@ import {
   type ManagerBridge,
   type ManagerController,
   type ManagerPluginSettings,
-  type ManagerThemeGate
+  type ManagerThemeGate,
+  type ManagerUpdateProgress
 } from '@biliworkshop/manager'
 import managerCss from '@biliworkshop/manager/style.css'
 
@@ -215,9 +216,10 @@ export function installEmbeddedManager(options: EmbeddedManagerOptions): void {
     }),
     close: hide,
     storeCatalog: (request) =>
-      ipcRenderer.invoke('biliworkshop:store:catalog', {
-        customMirrors: Array.isArray(request?.customMirrors) ? request.customMirrors : []
-      }),
+      ipcRenderer.invoke(
+        'biliworkshop:store:catalog',
+        Array.isArray(request?.customMirrors) ? { customMirrors: request.customMirrors } : {}
+      ),
     storePrepareInstall: (request) =>
       ipcRenderer.invoke('biliworkshop:store:prepare-install', request),
     storeCommitInstall: (request) =>
@@ -227,11 +229,29 @@ export function installEmbeddedManager(options: EmbeddedManagerOptions): void {
       ipcRenderer.invoke('biliworkshop:store:open-report', request),
     storeOpenExternal: (url) =>
       ipcRenderer.invoke('biliworkshop:store:open-external', { url }),
+    getMirrors: () => ipcRenderer.invoke('biliworkshop:mirrors:get'),
+    saveMirrors: (config) => ipcRenderer.invoke('biliworkshop:mirrors:set', config),
     checkUpdate: (request) =>
       ipcRenderer.invoke('biliworkshop:update:check', {
         force: request?.force === true,
-        customMirrors: Array.isArray(request?.customMirrors) ? request.customMirrors : []
-      })
+        ...(Array.isArray(request?.customMirrors)
+          ? { customMirrors: request.customMirrors }
+          : {})
+      }),
+    getUpdateInstallState: () => ipcRenderer.invoke('biliworkshop:update:state'),
+    dismissUpdateRollback: () => ipcRenderer.invoke('biliworkshop:update:dismiss-rollback'),
+    installUpdate: (request) => ipcRenderer.invoke('biliworkshop:update:install', request || {}),
+    cancelUpdate: () => ipcRenderer.invoke('biliworkshop:update:cancel'),
+    restartClient: () => ipcRenderer.invoke('biliworkshop:update:restart'),
+    onUpdateProgress: (listener) => {
+      const handler = (_event: unknown, payload: ManagerUpdateProgress): void => {
+        listener(payload)
+      }
+      ipcRenderer.on('biliworkshop:update:progress', handler)
+      return () => {
+        ipcRenderer.removeListener('biliworkshop:update:progress', handler)
+      }
+    }
   }
 
   ;(window as unknown as { __biliworkshopToggleManager?: () => void }).__biliworkshopToggleManager =

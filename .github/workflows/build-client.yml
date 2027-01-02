@@ -49,29 +49,42 @@ jobs:
         # build/client/<版本>/BiliWorkshop_<版本>_x64-setup.exe。
         run: npm run build -w @biliworkshop/installer
 
-      - name: Resolve version and installer path
+      - name: Package lightweight runtime bundle
+        run: node scripts/package-runtime.mjs
+
+      - name: Resolve version and artifact paths
         id: meta
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
           exe="build/client/${version}/BiliWorkshop_${version}_x64-setup.exe"
+          runtime="build/client/${version}/biliworkshop-runtime-${version}.zip"
           if [ ! -f "$exe" ]; then
             echo "::error::installer not found at $exe"
+            find build/client -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
+          if [ ! -f "$runtime" ] || [ ! -f "${runtime}.sha256" ]; then
+            echo "::error::runtime bundle not found at $runtime"
             find build/client -maxdepth 4 -type f 2>/dev/null || true
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "exe=$exe" >> "$GITHUB_OUTPUT"
           echo "asset=$(basename "$exe")" >> "$GITHUB_OUTPUT"
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
+          echo "runtime_asset=$(basename "$runtime")" >> "$GITHUB_OUTPUT"
           sha256sum "$exe" | awk '{print $1 "  " $2}' > "$exe.sha256"
 
-      - name: Upload installer artifact
+      - name: Upload installer and runtime artifacts
         uses: actions/upload-artifact@v4
         with:
           name: biliworkshop-client-${{ steps.meta.outputs.version }}
           path: |
             ${{ steps.meta.outputs.exe }}
             ${{ steps.meta.outputs.exe }}.sha256
+            ${{ steps.meta.outputs.runtime }}
+            ${{ steps.meta.outputs.runtime }}.sha256
           if-no-files-found: error
 
       - name: Create or update GitHub Release (tag pushes)
@@ -81,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          assets="${{ steps.meta.outputs.exe }} ${{ steps.meta.outputs.exe }}.sha256"
+          assets="${{ steps.meta.outputs.exe }} ${{ steps.meta.outputs.exe }}.sha256 ${{ steps.meta.outputs.runtime }} ${{ steps.meta.outputs.runtime }}.sha256"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" $assets --clobber
           else
@@ -109,6 +122,9 @@ jobs:
           sha256="$(awk '{print $1}' "${{ steps.meta.outputs.exe }}.sha256")"
           size="$(node -p "require('fs').statSync(process.argv[1]).size" "${{ steps.meta.outputs.exe }}")"
           download_url="https://github.com/${{ github.repository }}/releases/download/${tag}/${{ steps.meta.outputs.asset }}"
+          runtime_sha256="$(awk '{print $1}' "${{ steps.meta.outputs.runtime }}.sha256")"
+          runtime_size="$(node -p "require('fs').statSync(process.argv[1]).size" "${{ steps.meta.outputs.runtime }}")"
+          runtime_url="https://github.com/${{ github.repository }}/releases/download/${tag}/${{ steps.meta.outputs.runtime_asset }}"
           node scripts/release-latest-json.mjs write \
             --version "${{ steps.meta.outputs.version }}" \
             --tag "$tag" \
@@ -116,6 +132,10 @@ jobs:
             --download-url "$download_url" \
             --sha256 "$sha256" \
             --size "$size" \
+            --runtime-url "$runtime_url" \
+            --runtime-sha256 "$runtime_sha256" \
+            --runtime-size "$runtime_size" \
+            --min-bootstrap-version "0.2.0" \
             --published-at "$published_at" \
             --out registry/latest.json
 
@@ -133,3 +153,4 @@ jobs:
           git add latest.json
           git commit -m "latest: ${{ steps.meta.outputs.version }}"
           git push origin HEAD:main
+          curl -fsS "https://purge.jsdelivr.net/gh/DouDouLi-YouTang/biliworkshop-registry@main/latest.json" >/dev/null || true

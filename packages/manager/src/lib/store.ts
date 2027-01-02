@@ -106,6 +106,7 @@ export function permissionKeysFor(perms: ManagerPermissionSet): string[] {
 export { formatDate as formatStoreDate } from './format'
 
 export const STORE_MIRRORS_STORAGE_KEY = 'biliworkshop.manager.storeMirrors'
+const STORE_MIRRORS_MIGRATED_KEY = 'biliworkshop.manager.storeMirrors.migrated'
 
 export function readCustomMirrors(): string[] {
   try {
@@ -123,5 +124,60 @@ export function writeCustomMirrors(mirrors: readonly string[]): void {
     window.localStorage.setItem(STORE_MIRRORS_STORAGE_KEY, JSON.stringify([...mirrors]))
   } catch {
     // Storage may be unavailable.
+  }
+}
+
+export function isLegacyMirrorsMigrated(): boolean {
+  try {
+    return window.localStorage.getItem(STORE_MIRRORS_MIGRATED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markLegacyMirrorsMigrated(): void {
+  try {
+    window.localStorage.setItem(STORE_MIRRORS_MIGRATED_KEY, '1')
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
+export function parseMirrorLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '[::1]' || lower === '::1'
+}
+
+export function isValidRegistryMirrorInput(raw: string): boolean {
+  try {
+    const cleaned = raw.trim().replace(/\/(?:registry|community|latest)\.json$/i, '')
+    const url = new URL(cleaned)
+    if (url.username || url.password || url.search || url.hash) return false
+    return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname))
+  } catch {
+    return false
+  }
+}
+
+export function isValidGithubMirrorInput(raw: string): boolean {
+  try {
+    const trimmed = raw.trim()
+    const hasTemplate = trimmed.includes('{url}') || trimmed.includes('{rawUrl}')
+    const probe = hasTemplate
+      ? trimmed.replace(/\{(?:url|rawUrl)\}/g, 'https://github.com/example/repo')
+      : trimmed
+    const url = new URL(probe)
+    if (url.username || url.password) return false
+    if (!hasTemplate && (url.search || url.hash)) return false
+    return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname))
+  } catch {
+    return false
   }
 }

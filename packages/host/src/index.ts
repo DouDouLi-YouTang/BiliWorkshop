@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -5,7 +6,7 @@ import path from 'node:path'
 import type { Readable } from 'node:stream'
 import zlib from 'node:zlib'
 import * as yauzl from 'yauzl'
-import { dialog, ipcMain, net, session, shell, webContents } from 'electron'
+import { app, dialog, ipcMain, net, session, shell, webContents } from 'electron'
 import { apiVersionReason, SUPPORTED_API_VERSIONS } from './api-version'
 import { blacklistReason, findBlacklistedPlugin } from './blacklist'
 import {
@@ -35,12 +36,19 @@ import {
   type SettingsSchemaLike
 } from './settings-policy'
 import {
+  githubDownloadCandidates,
+  normalizeCustomGithubMirrors,
   normalizeCustomMirrors,
   registrySourceCandidates,
   sourceKindLabel
 } from './store-config'
 import { fetchStoreIndexWithFallback, type StoreFetchAttempt } from './store-fallback'
-import { downloadBuffer, downloadText, type HostDownloadRequestFactory } from './store-http'
+import {
+  downloadBuffer,
+  downloadText,
+  type DownloadCancelSignal,
+  type HostDownloadRequestFactory
+} from './store-http'
 import {
   buildStoreReportUrl,
   isNewerVersion,
@@ -70,11 +78,16 @@ import {
 } from './store-state'
 import {
   buildUpdateResult,
+  downloadWithGithubMirrors,
   fetchLatestWithFallback,
   isUpdateCacheFresh,
   parseUpdateCache,
+  resolveUpdatePlan,
+  type GithubDownloadAttempt,
+  type LatestJson,
   type UpdateCacheFile,
-  type UpdateCheckResult
+  type UpdateCheckResult,
+  type UpdateInstallMode
 } from './update-check'
 
 const HOST_VERSION: string =
@@ -151,17 +164,29 @@ function appDataDir(): string {
 }
 
 const dataDir = appDataDir()
+const hostDir = path.join(dataDir, 'host')
+const preloadDir = path.join(dataDir, 'preload')
 const pluginsDir = path.join(dataDir, 'plugins')
 const pluginsDevDir = path.join(dataDir, 'plugins-dev')
 const stateDir = path.join(dataDir, 'data')
+const configDir = path.join(dataDir, 'config')
 const logsDir = path.join(dataDir, 'logs')
 const pluginLogsDir = path.join(logsDir, 'plugins')
 const stateFile = path.join(dataDir, 'plugins-state.json')
+const installerStateFile = path.join(dataDir, 'state.json')
+const mirrorsConfigFile = path.join(configDir, 'mirrors.json')
 const cacheDir = path.join(dataDir, 'cache')
 const storeStateFile = path.join(cacheDir, 'store-state.json')
 const storeBackupsDir = path.join(cacheDir, 'backups')
 const updateCacheFile = path.join(cacheDir, 'update.json')
+const updateDownloadsDir = path.join(cacheDir, 'updates')
+const runtimePendingDir = path.join(cacheDir, 'runtime-pending')
+const runtimeBackupDir = path.join(cacheDir, 'runtime-backup')
+const runtimeRollbackFile = path.join(cacheDir, 'runtime-rollback.json')
 const MAX_UPDATE_JSON_BYTES = 256 * 1024
+const MAX_UPDATE_ASSET_BYTES = 150 * 1024 * 1024
+const UPDATE_CONNECT_TIMEOUT_MS = 12_000
+const UPDATE_DOWNLOAD_TIMEOUT_MS = 120_000
 
 function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
@@ -173,6 +198,7 @@ function ensureDirs(): void {
     pluginsDir,
     pluginsDevDir,
     stateDir,
+    configDir,
     logsDir,
     pluginLogsDir,
     cacheDir,
@@ -1116,7 +1142,7 @@ interface StoreCatalogPlugin extends StoreIndexPlugin {
 }
 
 async function refreshStoreCatalog(payload: any): Promise<Record<string, unknown>> {
-  const customMirrors = normalizeCustomMirrors(payload?.customMirrors)
+  const customMirrors = resolveConfiguredRegistryMirrors(payload?.customMirrors)
   const candidates = registrySourceCandidates(customMirrors)
   const fetchText = (url: string) =>
     downloadText(storeRequestFactory, url, {
@@ -1223,6 +1249,106 @@ async function refreshStoreCatalog(payload: any): Promise<Record<string, unknown
   }
 }
 
+interface MirrorsConfig {
+  registryMirrors: string[]
+  githubMirrors: string[]
+}
+
+function loadMirrorsConfig(): MirrorsConfig {
+  const parsed = readJson<unknown>(mirrorsConfigFile, undefined)
+  if (!isPlainObject(parsed)) {
+    return { registryMirrors: [], githubMirrors: [] }
+  }
+  return {
+    registryMirrors: normalizeCustomMirrors(parsed.registryMirrors),
+    githubMirrors: normalizeCustomGithubMirrors(parsed.githubMirrors)
+  }
+}
+
+function saveMirrorsConfig(payload: unknown): MirrorsConfig {
+  const raw = isPlainObject(payload) ? payload : {}
+  const current = loadMirrorsConfig()
+  const next: MirrorsConfig = {
+    registryMirrors:
+      raw.registryMirrors !== undefined
+        ? normalizeCustomMirrors(raw.registryMirrors)
+        : current.registryMirrors,
+    githubMirrors:
+      raw.githubMirrors !== undefined
+        ? normalizeCustomGithubMirrors(raw.githubMirrors)
+        : current.githubMirrors
+  }
+  ensureDir(configDir)
+  writeJsonAtomic(mirrorsConfigFile, { version: 1, ...next })
+  return next
+}
+
+function resolveConfiguredRegistryMirrors(explicit: unknown): string[] {
+  if (Array.isArray(explicit)) return normalizeCustomMirrors(explicit)
+  return loadMirrorsConfig().registryMirrors
+}
+
+function resolveConfiguredGithubMirrors(explicit: unknown): string[] {
+  if (Array.isArray(explicit)) return normalizeCustomGithubMirrors(explicit)
+  return loadMirrorsConfig().githubMirrors
+}
+
+function normalizeWinPath(value: string): string {
+  return value.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+}
+
+function isAModeProcess(): boolean {
+  return (
+    process.env.BILWORKSHOP_A_MODE === '1' || process.argv.includes('--biliworkshop-a-mode')
+  )
+}
+
+function currentBootstrapVersion(): string {
+  const parsed = readJson<unknown>(installerStateFile, undefined)
+  if (isPlainObject(parsed) && parsed.version === 1 && isPlainObject(parsed.clients)) {
+    const exeNorm = normalizeWinPath(process.execPath)
+    const dirNorm = normalizeWinPath(path.dirname(process.execPath))
+    for (const [key, entry] of Object.entries(parsed.clients)) {
+      if (!isPlainObject(entry)) continue
+      const entryDir = typeof entry.clientDir === 'string' ? normalizeWinPath(entry.clientDir) : ''
+      const entryExe = typeof entry.exePath === 'string' ? normalizeWinPath(entry.exePath) : ''
+      if (key.toLowerCase() === dirNorm || entryDir === dirNorm || entryExe === exeNorm) {
+        if (typeof entry.bootstrapVersion === 'string' && entry.bootstrapVersion.trim()) {
+          return entry.bootstrapVersion.trim()
+        }
+      }
+    }
+  }
+  const caps = (
+    globalThis as typeof globalThis & {
+      __biliworkshopBootstrapCapabilities?: { version?: unknown }
+    }
+  ).__biliworkshopBootstrapCapabilities
+  if (typeof caps?.version === 'string' && caps.version.trim()) {
+    return caps.version.trim()
+  }
+  return HOST_VERSION
+}
+
+function updateInstallerStateRuntimeVersion(version: string): void {
+  if (!version) return
+  const parsed = readJson<unknown>(installerStateFile, undefined)
+  if (!isPlainObject(parsed) || parsed.version !== 1 || !isPlainObject(parsed.clients)) return
+  const exeNorm = normalizeWinPath(process.execPath)
+  const dirNorm = normalizeWinPath(path.dirname(process.execPath))
+  let changed = false
+  for (const [key, entry] of Object.entries(parsed.clients)) {
+    if (!isPlainObject(entry)) continue
+    const entryDir = typeof entry.clientDir === 'string' ? normalizeWinPath(entry.clientDir) : ''
+    const entryExe = typeof entry.exePath === 'string' ? normalizeWinPath(entry.exePath) : ''
+    if (key.toLowerCase() === dirNorm || entryDir === dirNorm || entryExe === exeNorm) {
+      entry.runtimeVersion = version
+      changed = true
+    }
+  }
+  if (changed) writeJsonAtomic(installerStateFile, parsed)
+}
+
 function readUpdateCache(): UpdateCacheFile | undefined {
   try {
     if (!fs.existsSync(updateCacheFile)) return undefined
@@ -1243,10 +1369,14 @@ function writeUpdateCache(value: UpdateCacheFile): void {
 
 async function checkForUpdate(payload: any): Promise<UpdateCheckResult> {
   const force = payload?.force === true
-  const customMirrors = normalizeCustomMirrors(payload?.customMirrors)
+  const customMirrors = resolveConfiguredRegistryMirrors(payload?.customMirrors)
+  const bootstrapVersion = currentBootstrapVersion()
   const cached = readUpdateCache()
   if (!force && cached && isUpdateCacheFresh(cached, Date.now())) {
-    return buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, { cached: true })
+    return buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, {
+      cached: true,
+      currentBootstrapVersion: bootstrapVersion
+    })
   }
   try {
     const candidates = registrySourceCandidates(customMirrors)
@@ -1258,15 +1388,641 @@ async function checkForUpdate(payload: any): Promise<UpdateCheckResult> {
     const fetched = await fetchLatestWithFallback(candidates, fetchText)
     const checkedAt = new Date().toISOString()
     writeUpdateCache({ checkedAt, latest: fetched.latest })
-    return buildUpdateResult(HOST_VERSION, fetched.latest, checkedAt, { sourceKind: fetched.sourceKind })
+    return buildUpdateResult(HOST_VERSION, fetched.latest, checkedAt, {
+      sourceKind: fetched.sourceKind,
+      currentBootstrapVersion: bootstrapVersion
+    })
   } catch (error) {
     const message = (error as Error)?.message ?? String(error)
     appendHostLog(`检查更新失败：${message}`)
     if (cached) {
-      return { ...buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, { cached: true }), error: message }
+      return {
+        ...buildUpdateResult(HOST_VERSION, cached.latest, cached.checkedAt, {
+          cached: true,
+          currentBootstrapVersion: bootstrapVersion
+        }),
+        error: message
+      }
     }
     return { status: 'error', currentVersion: HOST_VERSION, checkedAt: null, latest: null, error: message }
   }
+}
+
+interface UpdateProgressEvent {
+  stage:
+    | 'checking'
+    | 'downloading'
+    | 'verifying'
+    | 'applying'
+    | 'ready-restart'
+    | 'launching-installer'
+    | 'cancelled'
+    | 'error'
+  version?: string
+  mode?: UpdateInstallMode
+  sourceLabel?: string
+  sourceUrl?: string
+  loaded?: number
+  total?: number
+  percent?: number
+  message?: string
+}
+
+function broadcastUpdateProgress(progress: UpdateProgressEvent): void {
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      wc.send('biliworkshop:update:progress', progress)
+    } catch {
+      // Ignore destroyed webContents.
+    }
+  }
+}
+
+interface RollbackNotice {
+  failedVersion: string
+  restoredVersion: string
+  reason: string
+  rolledBackAt: string
+}
+
+function readRollbackNotice(): RollbackNotice | null {
+  const parsed = readJson<unknown>(runtimeRollbackFile, undefined)
+  if (!isPlainObject(parsed)) return null
+  const rolledBackAt = typeof parsed.rolledBackAt === 'string' ? parsed.rolledBackAt : ''
+  if (!rolledBackAt) return null
+  return {
+    failedVersion: typeof parsed.failedVersion === 'string' ? parsed.failedVersion : '',
+    restoredVersion: typeof parsed.restoredVersion === 'string' ? parsed.restoredVersion : '',
+    reason: typeof parsed.reason === 'string' ? parsed.reason : '',
+    rolledBackAt
+  }
+}
+
+let memoryPendingRestart: { version: string; mode: 'runtime'; aMode: boolean } | null = null
+
+function readUpdateInstallState(): {
+  pendingRestart: { version: string; mode: 'runtime'; aMode: boolean } | null
+  rollback: RollbackNotice | null
+} {
+  let pendingRestart = memoryPendingRestart
+  if (!pendingRestart) {
+    const pending = readJson<unknown>(path.join(runtimePendingDir, 'pending.json'), undefined)
+    if (isPlainObject(pending) && typeof pending.version === 'string' && pending.version) {
+      pendingRestart = {
+        version: pending.version,
+        mode: 'runtime',
+        aMode: isAModeProcess()
+      }
+    }
+  }
+  return {
+    pendingRestart,
+    rollback: readRollbackNotice()
+  }
+}
+
+function dismissRollbackNotice(): boolean {
+  try {
+    fs.rmSync(runtimeRollbackFile, { force: true })
+  } catch {
+    // Best effort.
+  }
+  return true
+}
+
+function createCancelToken(): DownloadCancelSignal & { cancel: () => void } {
+  let aborted = false
+  const listeners = new Set<() => void>()
+  return {
+    get aborted() {
+      return aborted
+    },
+    onCancel(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    cancel() {
+      if (aborted) return
+      aborted = true
+      for (const listener of [...listeners]) {
+        try {
+          listener()
+        } catch {
+          // Ignore listener errors.
+        }
+      }
+      listeners.clear()
+    }
+  }
+}
+
+let activeUpdateToken: (DownloadCancelSignal & { cancel: () => void }) | null = null
+
+function assertRegularNonEmptyFile(filePath: string, label: string): void {
+  let stat: fs.Stats
+  try {
+    stat = fs.lstatSync(filePath)
+  } catch {
+    throw new Error(`运行时包缺少文件：${label}`)
+  }
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0) {
+    throw new Error(`运行时包文件无效：${label}`)
+  }
+}
+
+function copyLegacyRuntimeFile(src: string, dst: string): void {
+  if (!fs.existsSync(src)) return
+  ensureDir(path.dirname(dst))
+  fs.copyFileSync(src, dst)
+}
+
+function backupLegacyRuntime(targetVersion: string): void {
+  if (!fs.existsSync(path.join(hostDir, 'host.js'))) return
+  removeDirSafe(runtimeBackupDir)
+  const bHost = path.join(runtimeBackupDir, 'host')
+  const bPreload = path.join(runtimeBackupDir, 'preload')
+  ensureDir(bHost)
+  ensureDir(bPreload)
+  for (const name of ['host.js', 'bootstrap.js', 'runtime.json']) {
+    copyLegacyRuntimeFile(path.join(hostDir, name), path.join(bHost, name))
+  }
+  for (const name of ['preload.js', 'ui-runtime.js']) {
+    copyLegacyRuntimeFile(path.join(preloadDir, name), path.join(bPreload, name))
+  }
+  writeJsonAtomic(path.join(runtimeBackupDir, 'backup.json'), {
+    version: HOST_VERSION,
+    targetVersion,
+    backedUpAt: new Date().toISOString()
+  })
+}
+
+async function stageRuntimeFromZip(zipBuffer: Buffer, expectedVersion: string): Promise<void> {
+  ensureDir(updateDownloadsDir)
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const tempZip = path.join(updateDownloadsDir, `runtime-${stamp}.zip`)
+  const extractDir = path.join(updateDownloadsDir, `runtime-extract-${stamp}`)
+  const stagingTemp = path.join(cacheDir, `runtime-pending-${stamp}`)
+
+  try {
+    fs.writeFileSync(tempZip, zipBuffer)
+    ensureDir(extractDir)
+    await extractZip(tempZip, extractDir)
+
+    const manifestPath = resolveWithin(extractDir, 'runtime-manifest.json')
+    if (!manifestPath || !fs.existsSync(manifestPath)) {
+      throw new Error('运行时包缺少 runtime-manifest.json')
+    }
+    const manifest = readJson<unknown>(manifestPath, undefined)
+    if (!isPlainObject(manifest) || manifest.schemaVersion !== 1) {
+      throw new Error('运行时包 runtime-manifest.json 格式无效')
+    }
+    if (manifest.version !== expectedVersion) {
+      throw new Error(
+        `运行时包版本（${String(manifest.version)}）与目标版本（${expectedVersion}）不一致`
+      )
+    }
+
+    const requiredFiles: Array<[string, string]> = [
+      ['host/host.js', 'host/host.js'],
+      ['host/bootstrap.js', 'host/bootstrap.js'],
+      ['preload/preload.js', 'preload/preload.js'],
+      ['preload/ui-runtime.js', 'preload/ui-runtime.js']
+    ]
+    const resolvedSources = requiredFiles.map(([rel, label]) => {
+      const resolved = resolveWithin(extractDir, rel)
+      if (!resolved) throw new Error(`运行时包路径非法：${label}`)
+      assertRegularNonEmptyFile(resolved, label)
+      return [rel, resolved] as const
+    })
+
+    const caps = (
+      globalThis as typeof globalThis & {
+        __biliworkshopBootstrapCapabilities?: { pendingSwap?: unknown }
+      }
+    ).__biliworkshopBootstrapCapabilities
+
+    if (caps?.pendingSwap === true) {
+      ensureDir(path.join(stagingTemp, 'host'))
+      ensureDir(path.join(stagingTemp, 'preload'))
+      for (const [rel, src] of resolvedSources) {
+        const dst = resolveWithin(stagingTemp, rel)!
+        ensureDir(path.dirname(dst))
+        fs.copyFileSync(src, dst)
+      }
+      writeJsonAtomic(path.join(stagingTemp, 'host', 'runtime.json'), {
+        version: expectedVersion,
+        source: 'in-app-update',
+        updatedAt: new Date().toISOString()
+      })
+      writeJsonAtomic(path.join(stagingTemp, 'pending.json'), {
+        schemaVersion: 1,
+        version: expectedVersion,
+        stagedAt: new Date().toISOString()
+      })
+      removeDirSafe(runtimePendingDir)
+      try {
+        fs.renameSync(stagingTemp, runtimePendingDir)
+      } catch {
+        fs.cpSync(stagingTemp, runtimePendingDir, { recursive: true })
+        removeDirSafe(stagingTemp)
+      }
+    } else {
+      // Fallback for older bootstrap.js versions on disk that lack pendingSwap:
+      // back up first, then update host/preload directly so the next restart
+      // upgrades bootstrap.js as well.
+      backupLegacyRuntime(expectedVersion)
+      ensureDir(hostDir)
+      ensureDir(preloadDir)
+      for (const [rel, src] of resolvedSources) {
+        const dst = rel.startsWith('host/')
+          ? path.join(hostDir, rel.slice('host/'.length))
+          : path.join(preloadDir, rel.slice('preload/'.length))
+        fs.copyFileSync(src, dst)
+      }
+      writeJsonAtomic(path.join(hostDir, 'runtime.json'), {
+        version: expectedVersion,
+        source: 'in-app-update',
+        updatedAt: new Date().toISOString()
+      })
+      updateInstallerStateRuntimeVersion(expectedVersion)
+    }
+
+    memoryPendingRestart = {
+      version: expectedVersion,
+      mode: 'runtime',
+      aMode: isAModeProcess()
+    }
+  } finally {
+    try {
+      fs.rmSync(tempZip, { force: true })
+    } catch {
+      // Best effort.
+    }
+    removeDirSafe(extractDir)
+    removeDirSafe(stagingTemp)
+  }
+}
+
+/**
+ * Builds the detached Windows relaunch helper command so it survives Electron exit.
+ * Node's `detached + windowsHide` passes `DETACHED_PROCESS`, under which `powershell.exe`
+ * silently exits 0 before running; invoking `cmd.exe /d /c` with `-EncodedCommand` avoids that
+ * console-host exit and waits for Chromium child processes to unlock files before relaunching.
+ */
+export function buildWaitAndLaunchSpec(targetExe: string): {
+  command: string
+  args: string[]
+  env: Record<string, string | undefined>
+} {
+  const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows'
+  const powershellDir = `${systemRoot}\\System32\\WindowsPowerShell\\v1.0`
+  const comspec = process.env.ComSpec || `${systemRoot}\\System32\\cmd.exe`
+  const psScript = [
+    '$pidVal = [int]$env:BW_WAIT_PID',
+    '$waitExe = $env:BW_WAIT_EXE',
+    '$exe = $env:BW_TARGET_EXE',
+    'for ($i = 0; $i -lt 150; $i++) {',
+    '  if (-not (Get-Process -Id $pidVal -ErrorAction SilentlyContinue)) { break }',
+    '  Start-Sleep -Milliseconds 100',
+    '}',
+    'if ($waitExe) {',
+    '  for ($j = 0; $j -lt 20; $j++) {',
+    '    $alive = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $waitExe }',
+    '    if (-not $alive) { break }',
+    '    Start-Sleep -Milliseconds 150',
+    '  }',
+    '}',
+    'Start-Sleep -Milliseconds 300',
+    '$workDir = Split-Path -Parent $exe',
+    'if ($workDir -and (Test-Path -LiteralPath $workDir)) {',
+    '  Start-Process -FilePath $exe -WorkingDirectory $workDir',
+    '} else {',
+    '  Start-Process -FilePath $exe',
+    '}'
+  ].join('\n')
+  const encodedScript = Buffer.from(psScript, 'utf16le').toString('base64')
+  const env: Record<string, string | undefined> = { ...process.env }
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') || 'PATH'
+  const existingPath = env[pathKey] || ''
+  env[pathKey] = existingPath ? `${powershellDir};${existingPath}` : powershellDir
+  env.BW_WAIT_PID = String(process.pid)
+  env.BW_WAIT_EXE = process.execPath
+  env.BW_TARGET_EXE = targetExe
+  return {
+    command: comspec,
+    args: [
+      '/d',
+      '/c',
+      `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${encodedScript}`
+    ],
+    env
+  }
+}
+
+function spawnWaitAndLaunch(targetExe: string): void {
+  const skip = (globalThis as typeof globalThis & { __biliworkshopTestSkipLaunch?: boolean })
+    .__biliworkshopTestSkipLaunch
+  if (skip || process.platform !== 'win32') return
+  const spec = buildWaitAndLaunchSpec(targetExe)
+  const child = spawn(spec.command, spec.args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: spec.env
+  })
+  child.on('error', (error) => {
+    appendHostLog(`拉起目标进程失败：${(error as Error)?.message ?? String(error)}`)
+  })
+  child.unref()
+}
+
+function scheduleClientExit(): void {
+  const skip = (globalThis as typeof globalThis & { __biliworkshopTestSkipLaunch?: boolean })
+    .__biliworkshopTestSkipLaunch
+  if (skip) return
+  const exitFn = app?.exit
+  if (typeof exitFn === 'function') {
+    setTimeout(() => {
+      try {
+        exitFn(0)
+      } catch {
+        // Ignore.
+      }
+    }, 200)
+  }
+}
+
+function safeInstallerFileName(downloadUrl: string, version: string): string {
+  try {
+    const base = path.posix.basename(new URL(downloadUrl).pathname)
+    if (
+      base.toLowerCase().endsWith('.exe') &&
+      normalizePluginRelativePath(base) === base &&
+      !base.includes('/')
+    ) {
+      return base
+    }
+  } catch {
+    // Fall back below.
+  }
+  return `BiliWorkshop_${version}_x64-setup.exe`
+}
+
+interface UpdateInstallResult {
+  ok: boolean
+  stage: 'ready-restart' | 'launching-installer' | 'cancelled' | 'error'
+  mode?: UpdateInstallMode
+  version?: string
+  aMode?: boolean
+  installerPath?: string
+  sourceLabel?: string
+  fallbackUrl?: string
+  sha256Mismatch?: boolean
+  error?: string
+  attempts?: GithubDownloadAttempt[]
+}
+
+async function resolveLatestForInstall(payload: any): Promise<LatestJson> {
+  const registryMirrors = resolveConfiguredRegistryMirrors(payload?.customRegistryMirrors)
+  const cached = readUpdateCache()
+  if (payload?.refresh !== true && cached && isNewerVersion(cached.latest.version, HOST_VERSION)) {
+    return cached.latest
+  }
+  const candidates = registrySourceCandidates(registryMirrors)
+  const fetchText = (url: string) =>
+    downloadText(storeRequestFactory, url, {
+      maxBytes: MAX_UPDATE_JSON_BYTES,
+      timeoutMs: STORE_INDEX_TIMEOUT_MS
+    })
+  const fetched = await fetchLatestWithFallback(candidates, fetchText)
+  writeUpdateCache({ checkedAt: new Date().toISOString(), latest: fetched.latest })
+  return fetched.latest
+}
+
+async function installAppUpdate(payload: any): Promise<UpdateInstallResult> {
+  if (activeUpdateToken && !activeUpdateToken.aborted) {
+    return {
+      ok: false,
+      stage: 'error',
+      error: '已有更新任务正在进行中'
+    }
+  }
+  const token = createCancelToken()
+  activeUpdateToken = token
+
+  try {
+    broadcastUpdateProgress({ stage: 'checking', message: '正在确认最新版本信息…' })
+    const latest = await resolveLatestForInstall(payload)
+    if (!isNewerVersion(latest.version, HOST_VERSION)) {
+      return {
+        ok: false,
+        stage: 'error',
+        version: latest.version,
+        error: `当前版本（v${HOST_VERSION}）已是最新`
+      }
+    }
+
+    const plan = resolveUpdatePlan(latest, currentBootstrapVersion())
+    if (plan.mode === 'runtime' && memoryPendingRestart?.version === latest.version) {
+      broadcastUpdateProgress({
+        stage: 'ready-restart',
+        version: latest.version,
+        mode: 'runtime',
+        percent: 100,
+        message: '新版本已就绪，重启客户端即可生效'
+      })
+      return {
+        ok: true,
+        stage: 'ready-restart',
+        mode: 'runtime',
+        version: latest.version,
+        aMode: isAModeProcess()
+      }
+    }
+
+    const customGithubMirrors = resolveConfiguredGithubMirrors(payload?.customGithubMirrors)
+    const candidates = githubDownloadCandidates(plan.url, customGithubMirrors)
+    let lastBroadcastAt = 0
+
+    const outcome = await downloadWithGithubMirrors(storeRequestFactory, candidates, {
+      expectedSha256: plan.sha256,
+      maxBytes: MAX_UPDATE_ASSET_BYTES,
+      connectTimeoutMs: UPDATE_CONNECT_TIMEOUT_MS,
+      timeoutMs: UPDATE_DOWNLOAD_TIMEOUT_MS,
+      signal: token,
+      onAttempt: (candidate) => {
+        lastBroadcastAt = 0
+        broadcastUpdateProgress({
+          stage: 'downloading',
+          version: latest.version,
+          mode: plan.mode,
+          sourceLabel: candidate.label,
+          sourceUrl: candidate.url,
+          loaded: 0,
+          total: plan.size,
+          percent: 0,
+          message: `正在通过${candidate.label}下载…`
+        })
+      },
+      onProgress: ({ candidate, loaded, total }) => {
+        const now = Date.now()
+        const effectiveTotal = total && total > 0 ? total : plan.size
+        if (now - lastBroadcastAt < 120 && loaded < effectiveTotal) return
+        lastBroadcastAt = now
+        const percent =
+          effectiveTotal > 0 ? Math.min(99, Math.round((loaded / effectiveTotal) * 100)) : undefined
+        broadcastUpdateProgress({
+          stage: 'downloading',
+          version: latest.version,
+          mode: plan.mode,
+          sourceLabel: candidate.label,
+          sourceUrl: candidate.url,
+          loaded,
+          total: effectiveTotal,
+          percent,
+          message: `正在通过${candidate.label}下载…`
+        })
+      }
+    })
+
+    if (!outcome.ok) {
+      if (outcome.cancelled) {
+        broadcastUpdateProgress({
+          stage: 'cancelled',
+          version: latest.version,
+          mode: plan.mode,
+          message: '已取消更新下载'
+        })
+        return {
+          ok: false,
+          stage: 'cancelled',
+          mode: plan.mode,
+          version: latest.version,
+          error: outcome.error,
+          attempts: outcome.attempts
+        }
+      }
+      broadcastUpdateProgress({
+        stage: 'error',
+        version: latest.version,
+        mode: plan.mode,
+        message: outcome.error
+      })
+      return {
+        ok: false,
+        stage: 'error',
+        mode: plan.mode,
+        version: latest.version,
+        error: outcome.error,
+        sha256Mismatch: outcome.sha256Mismatch,
+        fallbackUrl: outcome.sha256Mismatch ? undefined : plan.url,
+        attempts: outcome.attempts
+      }
+    }
+
+    broadcastUpdateProgress({
+      stage: 'verifying',
+      version: latest.version,
+      mode: plan.mode,
+      sourceLabel: outcome.candidate.label,
+      percent: 100,
+      message: 'SHA-256 校验通过，正在准备安装…'
+    })
+
+    if (plan.mode === 'runtime') {
+      broadcastUpdateProgress({
+        stage: 'applying',
+        version: latest.version,
+        mode: 'runtime',
+        sourceLabel: outcome.candidate.label,
+        percent: 100,
+        message: '正在更新运行时文件…'
+      })
+      await stageRuntimeFromZip(outcome.buffer, latest.version)
+      appendHostLog(
+        `已准备运行时更新 v${latest.version}（来源：${outcome.candidate.label}，sha256=${outcome.sha256.slice(0, 12)}…）`
+      )
+      broadcastUpdateProgress({
+        stage: 'ready-restart',
+        version: latest.version,
+        mode: 'runtime',
+        sourceLabel: outcome.candidate.label,
+        percent: 100,
+        message: '更新已就绪，重启客户端生效'
+      })
+      return {
+        ok: true,
+        stage: 'ready-restart',
+        mode: 'runtime',
+        version: latest.version,
+        aMode: isAModeProcess(),
+        sourceLabel: outcome.candidate.label,
+        attempts: outcome.attempts
+      }
+    }
+
+    ensureDir(updateDownloadsDir)
+    const fileName = safeInstallerFileName(plan.url, latest.version)
+    const installerPath = resolveWithin(updateDownloadsDir, fileName)
+    if (!installerPath) throw new Error('安装包保存路径非法')
+    fs.writeFileSync(installerPath, outcome.buffer)
+    appendHostLog(
+      `已下载安装器 v${latest.version}：${installerPath}（来源：${outcome.candidate.label}，sha256=${outcome.sha256.slice(0, 12)}…）`
+    )
+    broadcastUpdateProgress({
+      stage: 'launching-installer',
+      version: latest.version,
+      mode: 'installer',
+      sourceLabel: outcome.candidate.label,
+      percent: 100,
+      message: '即将退出客户端并启动安装器…'
+    })
+    spawnWaitAndLaunch(installerPath)
+    scheduleClientExit()
+    return {
+      ok: true,
+      stage: 'launching-installer',
+      mode: 'installer',
+      version: latest.version,
+      installerPath,
+      sourceLabel: outcome.candidate.label,
+      attempts: outcome.attempts
+    }
+  } catch (error) {
+    const message = (error as Error)?.message ?? String(error)
+    appendHostLog(`站内更新失败：${message}`)
+    broadcastUpdateProgress({ stage: 'error', message })
+    return {
+      ok: false,
+      stage: 'error',
+      error: message
+    }
+  } finally {
+    if (activeUpdateToken === token) {
+      activeUpdateToken = null
+    }
+  }
+}
+
+function cancelAppUpdate(): boolean {
+  if (!activeUpdateToken) return false
+  activeUpdateToken.cancel()
+  return true
+}
+
+function restartClientForUpdate(): { ok: boolean; aMode?: boolean; error?: string } {
+  if (isAModeProcess()) {
+    return {
+      ok: false,
+      aMode: true,
+      error: '当前为 A 模式启动，请退出客户端后通过安装器重新启动以加载新版本'
+    }
+  }
+  spawnWaitAndLaunch(process.execPath)
+  scheduleClientExit()
+  return { ok: true }
 }
 
 async function openStoreReport(payload: any): Promise<string> {
@@ -1804,7 +2560,14 @@ function register(): void {
   })
 
   handle('biliworkshop:store:catalog', (_event, payload: unknown) => refreshStoreCatalog(payload))
+  handle('biliworkshop:mirrors:get', () => loadMirrorsConfig())
+  handle('biliworkshop:mirrors:set', (_event, payload: unknown) => saveMirrorsConfig(payload))
   handle('biliworkshop:update:check', (_event, payload: unknown) => checkForUpdate(payload))
+  handle('biliworkshop:update:state', () => readUpdateInstallState())
+  handle('biliworkshop:update:dismiss-rollback', () => dismissRollbackNotice())
+  handle('biliworkshop:update:install', (_event, payload: unknown) => installAppUpdate(payload))
+  handle('biliworkshop:update:cancel', () => cancelAppUpdate())
+  handle('biliworkshop:update:restart', () => restartClientForUpdate())
   handle('biliworkshop:store:prepare-install', (_event, payload: unknown) => prepareStoreInstall(payload))
   handle('biliworkshop:store:commit-install', (_event, payload: unknown) => commitStoreInstall(payload))
   handle('biliworkshop:store:rollback', (_event, id: string) => rollbackStorePlugin(id))
@@ -1814,12 +2577,18 @@ function register(): void {
   startDevWatcher()
 }
 
-const globalState = globalThis as typeof globalThis & { __biliworkshopHostRegistered?: boolean }
+const globalState = globalThis as typeof globalThis & {
+  __biliworkshopHostRegistered?: boolean
+  __biliworkshopHostLoaded?: boolean
+}
 if (!globalState.__biliworkshopHostRegistered) {
-  globalState.__biliworkshopHostRegistered = true
   try {
     register()
+    globalState.__biliworkshopHostRegistered = true
+    globalState.__biliworkshopHostLoaded = true
   } catch (error) {
+    globalState.__biliworkshopHostRegistered = false
+    globalState.__biliworkshopHostLoaded = false
     appendHostLog(`host register error: ${(error as Error)?.stack ?? String(error)}`)
   }
 }

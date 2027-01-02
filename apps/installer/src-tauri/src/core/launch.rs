@@ -1,9 +1,12 @@
-use crate::core::bootstrap::{bootstrap_source, write_runtime_files};
+use crate::core::bootstrap::{
+    bootstrap_source, newer_installed_runtime, write_runtime_files, BOOTSTRAP_VERSION,
+};
 use crate::core::client::resolve_client;
 use crate::core::logger::Logger;
 use crate::core::patch::is_patched;
-use crate::core::paths::ensure_runtime_dirs;
-use crate::core::process::{is_any_client_running};
+use crate::core::paths::{ensure_runtime_dirs, host_dir};
+use crate::core::process::is_any_client_running;
+use crate::core::state::get_client_state;
 use crate::core::types::ClientActionResult;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -176,14 +179,24 @@ pub fn launch_with_inspector(input: &str, logger: &Logger) -> ClientActionResult
         };
     }
 
-    if let Err(error) = ensure_runtime_dirs().and_then(|_| write_runtime_files(logger)) {
-        return ClientActionResult {
-            ok: false,
-            status: None,
-            message: format!("写入运行时文件失败：{error}"),
-        };
-    }
-    let source = bootstrap_source();
+    let state_runtime = get_client_state(&client.client_dir)
+        .and_then(|entry| entry.runtime_version);
+    let source = if let Some(newer_ver) = newer_installed_runtime(state_runtime.as_deref()) {
+        logger.info(format!(
+            "检测到本机运行时 v{newer_ver} 高于安装器内置 v{BOOTSTRAP_VERSION}，保留现有运行时文件"
+        ));
+        std::fs::read_to_string(host_dir().join("bootstrap.js"))
+            .unwrap_or_else(|_| bootstrap_source())
+    } else {
+        if let Err(error) = ensure_runtime_dirs().and_then(|_| write_runtime_files(logger)) {
+            return ClientActionResult {
+                ok: false,
+                status: None,
+                message: format!("写入运行时文件失败：{error}"),
+            };
+        }
+        bootstrap_source()
+    };
 
     let port = match find_free_port() {
         Ok(port) => port,
