@@ -1,6 +1,6 @@
 {
   "name": "@biliworkshop/preload",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "private": true,
   "main": "dist/index.js",
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@biliworkshop/manager": "0.2.0",
+    "@biliworkshop/manager": "0.3.0",
     "vue": "^3.5.47"
   },
   "devDependencies": {

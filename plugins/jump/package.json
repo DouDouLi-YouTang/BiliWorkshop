@@ -30,7 +30,7 @@
   "devDependencies": {
     "@antdv-next/cssinjs": "^1.2.1",
     "@antdv-next/icons": "^1.1.2",
-    "@biliworkshop/sdk": "0.2.0",
+    "@biliworkshop/sdk": "0.3.0",
     "antdv-next": "^1.8.5",
     "dayjs": "^1.11.23",
     "vue": "^3.5.47"

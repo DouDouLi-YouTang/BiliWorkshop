@@ -3,7 +3,7 @@
   "name": "空降助手",
   "version": "0.4.1",
   "apiVersion": 1,
-  "minHost": "0.2.0",
+  "minHost": "0.3.0",
   "description": "跳过赞助广告、片头片尾、三连提醒，支持多方数据源、提交投票、高亮与桌面工作台",
   "author": { "name": "BiliWorkshop; based on BilibiliSponsorBlock contributors", "homepage": "https://github.com/BilibiliSponsorBlock/plugin" },
   "license": "GPL-3.0-only",
